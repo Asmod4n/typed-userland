@@ -20,8 +20,9 @@ struct allowed_command {
     std::string_view options_with_a_number = {};
 };
 
-/// Every one of them only reads. An option that is not here can do more than that: `git log --output=file`
-/// writes a file, and `journalctl --vacuum-size=1` removes some.
+/// Every one of them only reads. `git status` is not here, because it runs programs that a repository names.
+/// An option that is not here can do more than that: `git log --output=file` writes a file, and `journalctl
+/// --vacuum-size=1` removes some.
 constexpr std::array every_allowed_command{
     allowed_command{.tool = "date"},
     allowed_command{.tool = "df"},
@@ -54,7 +55,7 @@ constexpr std::array every_allowed_command{
     allowed_command{.tool = "sha256sum", .names_of_files = files::at_least_one},
     allowed_command{.tool = "sha384sum", .names_of_files = files::at_least_one},
     allowed_command{.tool = "sha512sum", .names_of_files = files::at_least_one},
-    allowed_command{.tool = "git", .first = "log status ", .options_with_a_number = "-n "},
+    allowed_command{.tool = "git", .first = "log ", .options_with_a_number = "-n "},
     allowed_command{.tool = "ip", .first = "addr address link neigh route rule "},
     allowed_command{.tool = "journalctl", .options = "-b -k -r --secrets ", .options_with_a_number = "-n "},
     allowed_command{.tool = "systemctl", .first = "list-sockets list-timers list-unit-files list-units "},

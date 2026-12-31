@@ -13,6 +13,7 @@
 
 #include <sqlite3.h>
 
+#include <cmath>
 #include <deque>
 #include <exception>
 #include <list>
@@ -820,16 +821,17 @@ class stored_column
 class source
 {
   public:
-    explicit source(std::string command) : command_{std::move(command)}
+    /// `room` is the count of bytes that all the sources can still take.
+    source(std::string table, const std::string &command, std::size_t &room)
+        : table_{std::move(table)}, command_{command}
     {
         const std::vector<std::string> words = words_of_an_allowed_command(command_);
         running_original tool{words};
         item_reader input{tool.output()};
-        std::size_t size = 0;
         while (const std::optional<std::span<const char>> item = input.next()) {
-            size += item->size();
-            if (size > greatest_size_of_a_text)
-                throw std::runtime_error{std::format("{} gives more than 256 MiB", command_)};
+            if (item->size() > room)
+                throw std::runtime_error{"the tables of the statement hold more than 256 MiB"};
+            room -= item->size();
             items_.emplace_back(std::from_range, *item);
         }
         tool.finish();
@@ -840,6 +842,7 @@ class source
     source &operator=(const source &) = delete;
     ~source() = default;
 
+    [[nodiscard]] const std::string &table() const noexcept { return table_; }
     [[nodiscard]] const std::string &command() const noexcept { return command_; }
     [[nodiscard]] sqlite3_vtab *for_sqlite() noexcept { return &for_sqlite_; }
     [[nodiscard]] const std::vector<std::vector<char>> &items() const noexcept { return items_; }
@@ -879,6 +882,7 @@ class source
         }
     }
 
+    std::string table_;
     std::string command_;
     sqlite3_vtab for_sqlite_{};
     std::vector<std::vector<char>> items_;
@@ -905,6 +909,7 @@ struct place_in_a_source {
 struct sources_of_a_statement {
     std::deque<source> all;
     std::list<place_in_a_source> places;
+    std::size_t room = greatest_size_of_a_text;
 };
 sources_of_a_statement &sources()
 {
@@ -913,7 +918,7 @@ sources_of_a_statement &sources()
 }
 bool is_a_source(std::string_view name)
 {
-    return std::ranges::contains(sources().all, name, &source::command);
+    return std::ranges::contains(sources().all, name, &source::table);
 }
 template <class Range, class Member, class Address>
 auto &with_the_address(Range &range, Member member, const Address *wanted)
@@ -1106,7 +1111,15 @@ struct scanned_condition {
     std::vector<std::string> words;
     /// For each `?`, whether it stands for such a value. Every other one takes an argument.
     std::vector<bool> is_in_edn;
+    /// The commands of `run`. SQL has a name with the place in this list for each, because SQLite takes
+    /// `ls /A` and `ls /a` as one name.
+    std::vector<std::string> commands;
 };
+
+std::string name_of_a_command(std::ptrdiff_t place)
+{
+    return std::format("command {}", place);
+}
 
 /// Reads `(ps)` or `('git log -n 20')` behind `run`. Gives the command, and how many characters it took.
 std::pair<std::string, std::size_t> command_in(std::string_view behind)
@@ -1149,8 +1162,12 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
         if (place != std::string_view::npos)
             pass(end.size());
     };
-    const auto take_a_value = [&] {
-        for (const std::string_view up_to : starts_that_can_be_a_value(rest))
+    // Each try reads the text from its start again.
+    constexpr std::size_t greatest_count_of_tries = 4096;
+    auto take_a_value = [&, tries = std::size_t{0}] mutable {
+        for (const std::string_view up_to : starts_that_can_be_a_value(rest)) {
+            if (++tries > greatest_count_of_tries)
+                throw std::invalid_argument{"the SQL has too many quotes and brackets in values of EDN"};
             if (std::optional<std::vector<char>> item = item_from_edn(up_to)) {
                 constants.add(std::move(*item));
                 made.text += " ? ";
@@ -1158,6 +1175,7 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
                 rest.remove_prefix(up_to.size());
                 return true;
             }
+        }
         return false;
     };
     while (!rest.empty()) {
@@ -1181,12 +1199,21 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
             const bool is_a_number = std::ranges::all_of(
                 word, [](char each) { return std::isdigit(each, std::locale::classic()); });
             if (word == "run" && behind.starts_with('(')) {
-                // The command is the name of the table.
                 const auto [command, size] = command_in(behind);
-                made.text += name_in_sql(command);
+                const std::vector<std::string> parts = words_of_an_allowed_command(command);
+                const std::string clean = parts | std::views::join_with(' ') | std::ranges::to<std::string>();
+                const auto known = std::ranges::find(made.commands, clean);
+                const auto place = std::ranges::distance(made.commands.begin(), known);
+                // One word can be the name of the table as well.
+                made.text += parts.size() == 1 ? clean : name_in_sql(name_of_a_command(place));
+                if (known == made.commands.end())
+                    made.commands.push_back(clean);
                 rest.remove_prefix(word.size() + size);
                 continue;
             }
+            // SQLite compares its own bytes with no text and asks nobody, so they are never equal to a field.
+            if ((word == "x" || word == "X") && behind.starts_with('\''))
+                throw std::invalid_argument{"write bytes as h'ff', and not as x'ff'"};
             // `like'a%'` is SQL, and the library knows no value that starts so.
             if (!(behind.starts_with(is_a_number ? '(' : '\'') && take_a_value())) {
                 made.words.emplace_back(word);
@@ -1205,8 +1232,7 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
     return made;
 }
 
-/// Looks at what SQLite makes of the condition (EXPLAIN), for the two things that it would do without a word:
-/// `x'ff'` is never equal to a field, because SQLite compares bytes with no text and asks nobody; and only a
+/// Looks at what SQLite makes of the condition (EXPLAIN), for what it would do without a word: only a
 /// comparison with a field and `like` know what a value in the diagnostic notation is. Such a value has to go
 /// into one of them directly, and what is not known here is refused.
 void refuse_what_would_be_false_without_a_word(const statement &program, const std::vector<bool> &is_in_edn)
@@ -1231,8 +1257,6 @@ void refuse_what_would_be_false_without_a_word(const statement &program, const s
     bool every_list_is_typed = true;
     while (sqlite3_step(program.get()) == SQLITE_ROW) {
         const std::string_view operation = text(place::operation);
-        if (operation == "Blob")
-            throw std::invalid_argument{"write bytes as h'ff', and not as x'ff'"};
         if (operation == "Variable" && is_in_edn.at(std::bit_cast<unsigned>(number(place::first)) - 1U))
             of_values.insert(number(place::second));
         else if (std::ranges::contains(comparisons, operation))
@@ -1366,7 +1390,11 @@ constexpr sqlite3_module module_of_a_source = [] {
                 give_a_stored_value(destination, from, *held);
         });
     };
-    made.xRowid = [](sqlite3_vtab_cursor *, sqlite3_int64 *) noexcept { return SQLITE_ERROR; };
+    // A right join asks for the number of a row, to know the rows that had no partner. SQL cannot name it.
+    made.xRowid = [](sqlite3_vtab_cursor *cursor, sqlite3_int64 *number) noexcept {
+        return table().guard(
+            [&] { *number = std::bit_cast<sqlite3_int64>(std::uint64_t{place_of(cursor).row}); });
+    };
     return made;
 }();
 
@@ -1403,8 +1431,29 @@ value meaning_as_an_address(std::string_view text)
     return item_of(*read, memory.front());
 }
 
+/// `nan` and `inf` are numbers for the library and texts for SQLite, which are above every number.
+bool is_a_number_in_sql(std::string_view text)
+{
+    const std::optional<double> number = number_from<double>(text);
+    return number && std::isfinite(*number);
+}
+
+/// The result of a function is a plain text for SQLite. `max(modified) > '2026-12-17T05:00:00Z'` would
+/// compare letters, and so would an address that is written in another way than the tools write it.
+void refuse_a_meaning_beside_an_expression(std::string_view text)
+{
+    if (text.contains('T') && whole_text_as<cbor::date_time>(text))
+        throw std::invalid_argument{std::format(
+            "the time {:?} stands beside an expression: write collate typed_time behind the expression",
+            text)};
+    owned_item memory;
+    if (const std::optional<cbor::ip_address> address = whole_text_as<cbor::ip_address>(text))
+        if (const std::string usual = text_of_an_item(item_of(*address, memory)); usual != text)
+            throw std::invalid_argument{std::format("write the address {:?} as {}", text, usual)};
+}
+
 /// SQLite puts every text above every number, so `resident > 'big'` would be false for each record. The
-/// program for the statement (EXPLAIN) shows such a constant, and it is an error. So is `x'ff'`.
+/// program for the statement (EXPLAIN) shows such a constant, and it is an error.
 void refuse_texts_beside_numbers(const statement &program, const std::vector<std::string> &bound)
 {
     enum class place : std::uint8_t { operation = 1, first, second, third, fourth, fifth };
@@ -1429,8 +1478,6 @@ void refuse_texts_beside_numbers(const statement &program, const std::vector<std
     std::set<int> from_arguments;
     while (sqlite3_step(program.get()) == SQLITE_ROW) {
         const std::string operation = text(place::operation);
-        if (operation == "Blob")
-            throw std::invalid_argument{"write bytes as h'ff', and not as x'ff'"};
         if (operation == "String8")
             texts.insert_or_assign(number(place::second), text(place::fourth));
         else if (operation == "Variable")
@@ -1444,7 +1491,7 @@ void refuse_texts_beside_numbers(const statement &program, const std::vector<std
                 std::bit_cast<unsigned>(number(place::fifth)) & affinity_of_a_comparison;
             if (is_for_numbers(affinity))
                 beside_numbers.insert({number(place::first), number(place::third)});
-            else if (affinity != affinity_text)
+            else if (affinity != affinity_text && !text(place::fourth).starts_with("typed"))
                 beside_an_expression.insert({number(place::first), number(place::third)});
         } else if (operation == "MakeRecord" || operation == "Affinity")
             for (const auto &[at, affinity] :
@@ -1454,23 +1501,26 @@ void refuse_texts_beside_numbers(const statement &program, const std::vector<std
     }
     // `length(name) > ?` compares a number with a text, and SQLite says nothing about it.
     for (const auto &[at, held] : texts)
-        if (from_arguments.contains(at) && beside_an_expression.contains(at) && number_from<double>(held))
-            throw std::invalid_argument{std::format(
-                "{:?} stands beside an expression: write cast(? as integer), or cast(? as text)", held)};
+        if (beside_an_expression.contains(at)) {
+            refuse_a_meaning_beside_an_expression(held);
+            if (from_arguments.contains(at) && number_from<double>(held))
+                throw std::invalid_argument{std::format(
+                    "{:?} stands beside an expression: write cast(? as integer), or cast(? as text)", held)};
+        }
     for (const auto &[at, held] : texts)
-        if (beside_numbers.contains(at) && !number_from<double>(held))
+        if (beside_numbers.contains(at) && !is_a_number_in_sql(held))
             throw std::invalid_argument{std::format("{:?} stands beside a number and is none", held)};
 }
 
 /// Prepares the statement. It starts the tool of each table that SQLite does not know yet, and makes a column
 /// of each path into a record.
-statement prepared_with_its_sources(const database &open, const std::string &text)
+statement prepared_with_its_sources(const database &open, const std::string &text,
+                                    const std::vector<std::string> &commands)
 {
     constexpr std::string_view no_table = "no such table: ";
     constexpr std::string_view no_column = "no such column: ";
     const auto declare = [&open](source &each) {
-        expect_ok(open,
-                  sqlite3_create_module(open.get(), each.command().c_str(), &module_of_a_source, &each));
+        expect_ok(open, sqlite3_create_module(open.get(), each.table().c_str(), &module_of_a_source, &each));
     };
     while (true) {
         sqlite3_stmt *made = nullptr;
@@ -1488,7 +1538,14 @@ statement prepared_with_its_sources(const database &open, const std::string &tex
             std::string name = fault.substr(no_table.size());
             if (is_a_source(name))
                 expect_ok(open, result);
-            declare(sources().all.emplace_back(std::move(name)));
+            const auto place = std::ranges::find(
+                std::views::iota(std::ptrdiff_t{0}, std::ranges::ssize(commands)), name, name_of_a_command);
+            // Two words in a name of a table are no command: `run` says what one is.
+            if (name.contains(' ') && *place == std::ranges::ssize(commands))
+                throw std::invalid_argument{std::format("{:?} is no table: write run('{}')", name, name)};
+            const std::string command =
+                name.contains(' ') ? commands.at(std::bit_cast<std::size_t>(*place)) : name;
+            declare(sources().all.emplace_back(std::move(name), command, sources().room));
             continue;
         }
         if (!table().has_a_fault() && fault.starts_with(no_column)) {
@@ -1509,16 +1566,16 @@ statement prepared_with_its_sources(const database &open, const std::string &tex
 }
 
 /// The value of a row as an item. A field that stands as it is keeps the kind that it had in the record.
-std::vector<char> item_of_the_result(const statement &from, int place)
+std::vector<char> item_of_the_result(const statement &from, int place, bool has_one_origin)
 {
     std::vector<char> made;
     const auto encode = [&made](const auto &one) { cbor::structs::encode(made, one); };
     const int type = sqlite3_column_type(from.get(), place);
     const auto name_at = [](const char *name) { return name == nullptr ? std::string_view{} : name; };
     const auto origin = std::ranges::find(
-        sources().all, name_at(sqlite3_column_table_name(from.get(), place)), &source::command);
+        sources().all, name_at(sqlite3_column_table_name(from.get(), place)), &source::table);
     const stored_column *column = nullptr;
-    if (origin != sources().all.end()) {
+    if (has_one_origin && origin != sources().all.end()) {
         const auto found = std::ranges::find(
             origin->columns(), name_at(sqlite3_column_origin_name(from.get(), place)), &stored_column::name);
         column = found == origin->columns().end() ? nullptr : &*found;
@@ -1648,17 +1705,24 @@ void give_the_answer(const std::string &statement_in_sql, std::span<const std::s
     for (const bool is_in_edn : in_sql.is_in_edn)
         bound.push_back(is_in_edn ? text_for_sqlite(*constant++) : std::string{*argument++});
 
-    const statement whole = prepared_with_its_sources(open, in_sql.text);
+    const statement whole = prepared_with_its_sources(open, in_sql.text, in_sql.commands);
     const int count = sqlite3_column_count(whole.get());
     if (count == 0 || sqlite3_stmt_readonly(whole.get()) == 0 || sqlite3_stmt_isexplain(whole.get()) != 0)
         throw std::invalid_argument{"tuql takes a select and nothing else"};
-    refuse_texts_beside_numbers(prepared_with_its_sources(open, std::format("explain {}", in_sql.text)),
-                                bound);
+    refuse_texts_beside_numbers(
+        prepared_with_its_sources(open, std::format("explain {}", in_sql.text), in_sql.commands), bound);
     if (std::cmp_not_equal(sqlite3_bind_parameter_count(whole.get()), bound.size()))
         throw std::logic_error{"a value of the statement was lost"};
     for (const auto &[place, text] : std::views::zip(std::views::iota(1), bound))
         expect_ok(open, sqlite3_bind_text64(whole.get(), place, text.data(), text.size(), release_nothing,
                                             SQLITE_UTF8));
+
+    // Behind `union`, a field comes from several places, and SQLite names only the first one.
+    constexpr auto several = std::to_array<std::string_view>({"union", "intersect", "except"});
+    const bool has_one_origin = std::ranges::none_of(in_sql.words, [&](const std::string &word) {
+        return std::ranges::any_of(
+            several, [&](std::string_view each) { return std::ranges::equal(word, each, {}, small); });
+    });
 
     std::vector<std::vector<char>> keys;
     for (const int place : std::views::iota(0, count)) {
@@ -1683,7 +1747,7 @@ void give_the_answer(const std::string &statement_in_sql, std::span<const std::s
             // A field with no value is not there, as in every record.
             if (sqlite3_column_type(whole.get(), place) == SQLITE_NULL)
                 continue;
-            item = item_of_the_result(whole, place);
+            item = item_of_the_result(whole, place, has_one_origin);
             made.try_emplace(item_in(key), item_in(item));
         }
         take(made);

@@ -90,14 +90,16 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
     `run('git log -n 20')`. A name of a file with a blank in it does not go in yet.
   - `join`, `group by`, `with` and the functions of SQLite work: `tuql 'select user, count(*) as n from ps group by user'`. `all` stands for `*`,
     which the shell takes. A path into a record stands in double quotes: `"processes[0].id"`.
-  - A field that stands as it is keeps its type. What a function makes is a number, a text or bytes: `max(started)` is a text. A field with no value
+  - A field that stands as it is keeps its type. What a function makes is a number, a text or bytes: `max(started)` is a text, and behind
+    `union` that is so for each field. To compare it as a time, write `max(started) collate typed_time > '2026-12-31T06:00:00Z'`. A field with no value
     is not there. `order by` puts such records first.
   - Only what stands in the list of `src/source.cpp` can start: tools that read, with the options that are harmless. No shell reads the command. There is
     no other statement than `select`, no file, and no function that does more than compute. A value goes in with `?`, as in `where`, and it
     is never a command. A text in the place of a number is an error.
   - Behind `limit`, `group by` and `select`, a word is one name, so `"$name"` brings no SQL in. Without the double quotes the shell makes several
     words of it: write them in a script.
-  - `tuql` holds all records of each table in memory, 256 MiB at most, and a join compares each record with each one.
+  - `tuql` holds all records of its tables in memory, 256 MiB at most together, and a join compares each record with each one. There is no
+    limit for the time. `git status` is not in the list, because it runs programs that the settings of a repository name.
 - `df`: every mount, with `source`, `target`, `type`, `size`, `used`, `available` (bytes), `used_percent`, `inodes`,
   `inodes_used`, `inodes_available` and `inodes_used_percent`.
 - `ps`: every process, from `/proc`. `src/records.hpp` lists the fields: names and arguments, users and groups, times, memory,

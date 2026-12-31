@@ -142,7 +142,11 @@ class translator
         while (true) {
             const std::string_view word = take();
             const bool has_a_comma = word.ends_with(',');
-            value(word.substr(0, word.size() - (has_a_comma ? 1U : 0U)));
+            const std::string_view held = word.substr(0, word.size() - (has_a_comma ? 1U : 0U));
+            if (held.contains(','))
+                throw std::invalid_argument{
+                    std::format("a blank stands behind each comma of in, not {}", word)};
+            value(held);
             if (!has_a_comma)
                 break;
             made_.text += ',';
@@ -160,9 +164,9 @@ class translator
             return is_the_word(rest_.front(), each);
         }))
             command += std::format(" {}", take());
-        if (command.contains('"'))
+        if (command.contains('\''))
             throw std::invalid_argument{"a command has no quote in it here"};
-        add(std::format("\"{}\"", command));
+        add(std::format("run('{}')", command));
         if (command != tool && (rest_.empty() || !is_the_word(rest_.front(), "as"))) {
             add("as");
             name(tool);

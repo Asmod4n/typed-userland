@@ -548,6 +548,11 @@ is "tuql: no process has it" "undefined " "$(ask select id from ps where user = 
 is "tuql: a value is no field" "undefined " "$(ask select id from ps where user = user)"
 is "where: with no quotes" "5 " "$("$bin/ls" "$work/t" | "$bin/where" size gt 1 and type = file and size le 5 | "$bin/show" size | cells | tr '\n' ' ')"
 is "where: is null with no quotes" "2" "$("$bin/ls" "$work/t" | "$bin/where" target is null | "$bin/wc" | "$bin/show" records | cells)"
+mkdir "$work/T" "$work/u"; printf 1 >"$work/u/1"; printf 12 >"$work/T/other"; touch "$work/T/.hidden"; touch -d 2026-12-17T05:00:05.5Z "$work/T/other"
+is "tuql: two folders whose names differ in the case" "{\"x\": 'one', \"y\": 'other'} " "$(ask "select a.name as x, b.name as y from run('ls $work/t') as a, run('ls $work/T') as b where a.name = 'one' and b.name = 'other'")"
+is "tuql: union has no kind of the first one" '{"a": 0} {"a": 1} ' "$(ask "select hidden as a from run('ls $work/u') union all select size from run('ls $work/u')")"
+is "tuql: a full join" '{"n": 5} ' "$(ask "select count(*) as n from run('ls $work/t') as a full join run('ls $work/T') as b on a.name = b.name")"
+is "tuql: a time beside a function" "{\"name\": 'other'} " "$(ask "select name from run('ls $work/T') group by name having max(modified) collate typed_time > '2026-12-17T05:00:05Z' and size = 2")"
 cd "$work/t"
 while IFS= read -r wrong; do fault "tuql refuses: $wrong" "$bin/tuql" "$wrong"; done <<'END'
 attach 'x' as x
@@ -590,8 +595,18 @@ select id from ps where id in (1, 'big')
 select id from ps where started > 'soon'
 select id from ps where name = x'ff'
 select id from ps where id like '1%'
+select id from ps where id < 'nan'
+select id from ps where id > '-inf'
+select name from ls group by name having max(modified) > '2026-12-17T05:00:05Z'
+select local from ss where coalesce(local, 1) = '0:0:0:0:0:0:0:0'
+select * from run('git status')
+select * from "ls /etc"
+select * from "command 0"
+select * from "command 7", run('ls /')
 END
 for wrong in "limit 1 union select 1" "order by id;" "where id"; do fault "tuql refuses with no quotes: $wrong" "$bin/tuql" select id from ps limit "$wrong"; done
+fault "tuql: nan is no number" "$bin/tuql" select id from ps where id lt nan
+fault "tuql: in needs a blank" "$bin/tuql" select id from ps where user in root,daemon
 fault "tuql: the command is no value of an argument" "$bin/tuql" "select * from run(?)" ps
 fault "tuql: a number beside an expression" "$bin/tuql" "select id from ps where length(name) > ?" 5
 fault "tuql: a file that git would write" "$bin/tuql" select author from git log --output=x
