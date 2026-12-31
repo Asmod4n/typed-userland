@@ -91,3 +91,26 @@ field of each record.
    A log of somebody else in EDN or JSON has fields that nobody knew before. Its wrapper makes the form of 4 out of it: the names and the
    types in front, then the values.
 7. The version of each format goes up by one, because the wire changes.
+
+Found by a review of this plan on 2026-12-31, with a trial of its own:
+
+- `at_path` of one field does not check the others, and with a changed table of places it read a field of the next record. So a reader takes the tag,
+  runs the checked `cbor::schema::decode` once, takes its offset as the end, and calls `at_path` on exactly these bytes. For 100000 small records
+  `decode` took 3.1 ms, and the walk to the end of any item took 13.6 ms.
+- The notation as text loses the fixed widths, so schema refuses what a tool wrote as EDN itself. Each format needs a converter in both directions.
+- One item in front with the names breaks with `cat` of two streams, `tail`, `tac`, `sort`, `shuf` and `>>`. Form to build instead: each row is
+  `TAG([number of the shape, values])`, the number comes from the names and the types, and a writer gives the definition before the first row of a
+  shape. A reader keeps all definitions, never counts them, and refuses a number that it does not know or that has two definitions. As EDN each row keeps
+  its names. A `split` by bytes still loses the definition.
+- `uniq` and `sort` compare the values behind the shape, a choice such as `text|bytes` is unwrapped first, and a secret stays hidden in `cut` and `tuql`.
+- The list `data/secrets.edn` is read with structs too.
+
+Order, with the tests green after each step:
+
+1. One layer that all tools use to read a field, still on structs.
+2. The types for schema with new tags, the tables of names, the converter for EDN. Readers take both forms.
+3. The writers, one format after the other, with the tests that hold numbers of tags.
+4. The shapes for `cut` and `tuql`.
+5. The wrappers for foreign input, and the list of the secrets.
+6. `tuql` with one block of bytes.
+7. No structs.
