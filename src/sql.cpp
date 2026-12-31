@@ -14,10 +14,13 @@
 
 #include <sqlite3.h>
 
+#include <bit>
 #include <cmath>
 #include <deque>
 #include <exception>
+#include <functional>
 #include <iostream>
+#include <limits>
 #include <list>
 #include <locale>
 #include <map>
@@ -743,6 +746,19 @@ column_kind kind_of_a_value(const value &held)
     std::unreachable();
 }
 
+/// The number as SQLite has it, where it fits.
+std::optional<std::int64_t> whole_number_in(const value &held)
+{
+    return std::visit(
+        []<class T>(const T &one) -> std::optional<std::int64_t> {
+            if constexpr (whole_number<T>)
+                if (std::in_range<std::int64_t>(one))
+                    return std::bit_cast<std::int64_t>(one);
+            return std::nullopt;
+        },
+        held);
+}
+
 /// One field of the records of a source.
 class stored_column
 {
@@ -761,6 +777,12 @@ class stored_column
     [[nodiscard]] const std::string &name() const noexcept { return name_; }
     [[nodiscard]] column_kind kind() const noexcept { return kind_; }
     [[nodiscard]] bool has_a_text() const noexcept { return has_a_text_; }
+    /// A text, and a whole number that SQLite has as one. A fraction can be equal to a whole number, a time
+    /// can be written in two ways, and their columns have no index.
+    [[nodiscard]] bool can_have_an_index() const noexcept
+    {
+        return kind_ == column_kind::text || (kind_ == column_kind::number && has_only_whole_numbers_);
+    }
 
     void learn_from(const std::optional<value> &held)
     {
@@ -768,6 +790,7 @@ class stored_column
             return;
         const column_kind now = kind_of_a_value(*held);
         has_a_text_ = has_a_text_ || std::holds_alternative<std::string_view>(*held);
+        has_only_whole_numbers_ = has_only_whole_numbers_ && whole_number_in(*held).has_value();
         if (kind_ == column_kind::none)
             kind_ = now;
         else if (kind_ != now && now != column_kind::none)
@@ -814,7 +837,54 @@ class stored_column
     std::optional<field_name> path_;
     column_kind kind_ = column_kind::none;
     bool has_a_text_ = false;
+    bool has_only_whole_numbers_ = true;
 };
+
+/// Finds the rows that have a value: the rows whose hash falls into one bucket are a chain. SQLite compares
+/// each row that comes out of it, so a row too many does no harm. A row too few would.
+class hash_index
+{
+  public:
+    static constexpr std::size_t no_row = std::numeric_limits<std::size_t>::max();
+
+    /// One hash for each row, and nothing for a row with no value.
+    explicit hash_index(std::vector<std::optional<std::size_t>> hashes)
+        : hashes_{std::move(hashes)}, first_(std::bit_ceil(hashes_.size()), no_row),
+          next_(hashes_.size(), no_row)
+    {
+        // From the last row to the first, so that a chain has the order of the rows.
+        for (const auto &[row, hash] : hashes_ | std::views::enumerate | std::views::reverse) {
+            if (!hash)
+                continue;
+            const std::size_t place = std::bit_cast<std::size_t>(row);
+            next_.at(place) = std::exchange(bucket(*hash), place);
+        }
+    }
+    [[nodiscard]] std::size_t first_with(std::size_t hash) { return with_the_hash(bucket(hash), hash); }
+    [[nodiscard]] std::size_t next_with(std::size_t row, std::size_t hash) const
+    {
+        return with_the_hash(next_.at(row), hash);
+    }
+
+  private:
+    [[nodiscard]] std::size_t &bucket(std::size_t hash) { return first_.at(hash % first_.size()); }
+    [[nodiscard]] std::size_t with_the_hash(std::size_t row, std::size_t hash) const
+    {
+        while (row != no_row && hashes_.at(row) != hash)
+            row = next_.at(row);
+        return row;
+    }
+
+    std::vector<std::optional<std::size_t>> hashes_;
+    std::vector<std::size_t> first_;
+    std::vector<std::size_t> next_;
+};
+
+std::size_t hash_of(std::int64_t number)
+{
+    const auto bytes_of_it = std::bit_cast<std::array<char, sizeof number>>(number);
+    return std::hash<std::string_view>{}(std::string_view{bytes_of_it});
+}
 
 /// All the records of one command. SQLite can read them as often as a join needs it.
 class source
@@ -847,6 +917,31 @@ class source
     [[nodiscard]] sqlite3_vtab *for_sqlite() noexcept { return &for_sqlite_; }
     [[nodiscard]] const std::vector<std::vector<char>> &items() const noexcept { return items_; }
     [[nodiscard]] const std::deque<stored_column> &columns() const noexcept { return columns_; }
+
+    /// The index of the column. It is made at the second search in the column, because the first one costs no
+    /// more without it.
+    hash_index *index_for(std::size_t wanted)
+    {
+        const stored_column &from = columns_.at(wanted);
+        if (searched_.insert(wanted).second)
+            return nullptr;
+        const auto known = indexes_.find(wanted);
+        if (known != indexes_.end())
+            return &known->second;
+        std::vector<std::optional<std::size_t>> hashes;
+        hashes.reserve(items_.size());
+        for (const std::vector<char> &item : items_) {
+            const std::optional<record> fields = read_as<record>(without_the_format(item));
+            const std::optional<value> held = from.value_in(item, held_in(fields));
+            if (!held)
+                hashes.emplace_back(std::nullopt);
+            else if (const std::optional<std::int64_t> number = whole_number_in(*held))
+                hashes.emplace_back(hash_of(*number));
+            else
+                hashes.emplace_back(std::hash<std::string>{}(text_for_sqlite(*held)));
+        }
+        return &indexes_.try_emplace(wanted, std::move(hashes)).first->second;
+    }
 
     /// Says whether the source has the column now. Where it has no record, nobody knows its fields.
     bool add_the_path(const std::string &path)
@@ -901,15 +996,43 @@ class source
     sqlite3_vtab for_sqlite_{};
     std::vector<std::vector<char>> items_;
     std::deque<stored_column> columns_;
+    std::set<std::size_t> searched_;
+    std::map<std::size_t, hash_index> indexes_;
 };
 
 /// One place in a source. A table that stands twice in a statement has two of them.
 struct place_in_a_source {
     sqlite3_vtab_cursor for_sqlite{};
-    const source *from = nullptr;
+    source *from = nullptr;
     std::size_t row = 0;
     std::optional<record> fields = std::nullopt;
+    /// Where it is there, only the rows with this hash come.
+    const hash_index *index = nullptr;
+    std::size_t hash = 0;
 
+    /// Goes to the first row whose column can be equal to the value.
+    void search(std::size_t column, sqlite3_value *wanted)
+    {
+        index = nullptr;
+        const int type = sqlite3_value_type(wanted);
+        // Nothing is equal to NULL.
+        if (type == SQLITE_NULL)
+            return go_to(from->items().size());
+        // Beside a number, SQLite takes the text "05" for 5, so only like and like go through the index.
+        const bool is_a_number = from->columns().at(column).kind() == column_kind::number;
+        if (type != (is_a_number ? SQLITE_INTEGER : SQLITE_TEXT))
+            return go_to(0);
+        const std::string_view text = is_a_number ? std::string_view{} : text_of(wanted);
+        if (!is_a_number && number_from<double>(text))
+            return go_to(0);
+        hash_index *const made = from->index_for(column);
+        if (made == nullptr)
+            return go_to(0);
+        index = made;
+        hash = is_a_number ? hash_of(sqlite3_value_int64(wanted)) : std::hash<std::string_view>{}(text);
+        go_to(made->first_with(hash));
+    }
+    void go_on() { go_to(index == nullptr ? row + 1 : index->next_with(row, hash)); }
     void go_to(std::size_t wanted)
     {
         row = wanted;
@@ -1390,11 +1513,29 @@ constexpr sqlite3_module module_of_a_source = [] {
             const std::size_t rows = from.items().size();
             plan->estimatedRows = std::bit_cast<sqlite3_int64>(std::uint64_t{rows});
             plan->estimatedCost = std::ranges::max(1.0, std::stod(std::format("{}", rows)));
+            const std::span constraints{plan->aConstraint, std::bit_cast<unsigned>(plan->nConstraint)};
+            const std::span usages{plan->aConstraintUsage, constraints.size()};
+            for (const auto &[place, each, usage] :
+                 std::views::zip(std::views::iota(0), constraints, usages)) {
+                if (each.usable == 0 || each.op != SQLITE_INDEX_CONSTRAINT_EQ || each.iColumn < 0 ||
+                    from.columns().empty() || sqlite3_vtab_in(plan, place, -1) != 0 ||
+                    !from.columns().at(std::bit_cast<unsigned>(each.iColumn)).can_have_an_index() ||
+                    std::string_view{sqlite3_vtab_collation(plan, place)} != "BINARY")
+                    continue;
+                // SQLite still compares what comes (`omit` stays 0). Without this plan it would search the
+                // whole table for each row of the other one.
+                usage.argvIndex = 1;
+                plan->idxNum = each.iColumn;
+                constexpr double cost_of_a_search = 2;
+                plan->estimatedCost = cost_of_a_search;
+                plan->estimatedRows = 1;
+                break;
+            }
         });
     };
     made.xOpen = [](sqlite3_vtab *which, sqlite3_vtab_cursor **opened) noexcept {
         return table().guard([&] {
-            const source &from = with_the_address(sources().all, &source::for_sqlite, which);
+            source &from = with_the_address(sources().all, &source::for_sqlite, which);
             *opened = &sources().places.emplace_back(place_in_a_source{.from = &from}).for_sqlite;
         });
     };
@@ -1404,17 +1545,22 @@ constexpr sqlite3_module module_of_a_source = [] {
                           [cursor](const place_in_a_source &each) { return &each.for_sqlite == cursor; });
         });
     };
-    made.xFilter = [](sqlite3_vtab_cursor *cursor, int, const char *, int, sqlite3_value **) noexcept {
-        return table().guard([&] { place_of(cursor).go_to(0); });
+    made.xFilter = [](sqlite3_vtab_cursor *cursor, int column, const char *, int count,
+                      sqlite3_value **given) noexcept {
+        return table().guard([&] {
+            place_in_a_source &now = place_of(cursor);
+            now.index = nullptr;
+            if (count == 0)
+                now.go_to(0);
+            else
+                now.search(std::bit_cast<unsigned>(column), *given);
+        });
     };
     made.xNext = [](sqlite3_vtab_cursor *cursor) noexcept {
         // A comparison cannot say that it failed, so the next step does.
         if (table().has_a_fault())
             return SQLITE_ERROR;
-        return table().guard([&] {
-            place_in_a_source &now = place_of(cursor);
-            now.go_to(now.row + 1);
-        });
+        return table().guard([&] { place_of(cursor).go_on(); });
     };
     made.xEof = [](sqlite3_vtab_cursor *cursor) noexcept {
         bool is_at_the_end = true;

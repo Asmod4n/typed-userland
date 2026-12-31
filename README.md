@@ -104,8 +104,9 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
     is never a command. A text in the place of a number is an error.
   - Behind `limit`, `group by` and `select`, a word is one name, so `"$name"` brings no SQL in. Without the double quotes the shell makes several
     words of it: write them in a script.
-  - `tuql` holds all records of its tables in memory, 256 MiB at most together, and a join compares each record with each one. There is no
-    limit for the time. `git status` is not in the list, because it runs programs that the settings of a repository name.
+  - `tuql` holds all records of its tables in memory, 256 MiB at most together. A join with `=` between whole numbers, or between texts,
+    makes an index in memory at the second search. Every other join, also one of times or addresses, compares each record with each one. There is
+    no limit for the time. `git status` is not in the list, because it runs programs that the settings of a repository name.
 - `df`: every mount, with `source`, `target`, `type`, `size`, `used`, `available` (bytes), `used_percent`, `inodes`,
   `inodes_used`, `inodes_available` and `inodes_used_percent`.
 - `ps`: every process, from `/proc`. `src/records.hpp` lists the fields: names and arguments, users and groups, times, memory,
