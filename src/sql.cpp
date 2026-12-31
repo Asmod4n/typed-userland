@@ -746,15 +746,36 @@ column_kind kind_of_a_value(const value &held)
     std::unreachable();
 }
 
-/// The number as SQLite has it, where it fits.
-std::optional<std::int64_t> whole_number_in(const value &held)
+value meaning_as_a_time(std::string_view text)
+{
+    if (const std::optional<time_point> read = time_from(text))
+        return *read;
+    throw std::invalid_argument{std::format("{:?} is no time", text)};
+}
+/// The items of the last two addresses, because a comparison has two of them.
+value meaning_as_an_address(std::string_view text)
+{
+    static std::array<owned_item, 2> memory;
+    const std::optional<cbor::ip_address> read = whole_text_as<cbor::ip_address>(text);
+    if (!read)
+        throw std::invalid_argument{std::format("{:?} is no address", text)};
+    std::ranges::swap(memory.front(), memory.back());
+    return item_of(*read, memory.front());
+}
+
+/// The number as SQLite has it, where it is one. std::trunc gives a double for every number.
+std::optional<double> number_in(const value &held)
 {
     return std::visit(
-        []<class T>(const T &one) -> std::optional<std::int64_t> {
+        []<class T>(const T &one) -> std::optional<double> {
             if constexpr (whole_number<T>)
-                if (std::in_range<std::int64_t>(one))
-                    return std::bit_cast<std::int64_t>(one);
-            return std::nullopt;
+                return std::trunc(one);
+            else if constexpr (std::same_as<T, double>)
+                return one;
+            else if constexpr (std::same_as<T, bool>)
+                return one ? 1 : 0;
+            else
+                return std::nullopt;
         },
         held);
 }
@@ -777,11 +798,39 @@ class stored_column
     [[nodiscard]] const std::string &name() const noexcept { return name_; }
     [[nodiscard]] column_kind kind() const noexcept { return kind_; }
     [[nodiscard]] bool has_a_text() const noexcept { return has_a_text_; }
-    /// A text, and a whole number that SQLite has as one. A fraction can be equal to a whole number, a time
-    /// can be written in two ways, and their columns have no index.
+    /// Whether SQLite has a number for the field.
+    [[nodiscard]] bool is_a_number() const noexcept
+    {
+        return kind_ == column_kind::number || kind_ == column_kind::logic;
+    }
+    /// How SQLite has to compare the field, so that equal values have one hash.
+    [[nodiscard]] std::string_view collation_of_the_index() const noexcept
+    {
+        if (kind_ == column_kind::time)
+            return "typed_time";
+        return kind_ == column_kind::address ? "typed_address" : "BINARY";
+    }
     [[nodiscard]] bool can_have_an_index() const noexcept
     {
-        return kind_ == column_kind::text || (kind_ == column_kind::number && has_only_whole_numbers_);
+        return kind_ != column_kind::none && kind_ != column_kind::mixed;
+    }
+    /// The hash of a value that SQLite compares with the field. A time and an address can be written in more
+    /// than one way, so what they mean has the hash. A text that is none is an error, as in the comparison.
+    [[nodiscard]] std::size_t hash_of(std::string_view text) const
+    {
+        if (kind_ == column_kind::time)
+            return std::hash<std::string>{}(text_for_sqlite(meaning_as_a_time(text)));
+        if (kind_ == column_kind::address)
+            return std::hash<std::string>{}(text_for_sqlite(meaning_as_an_address(text)));
+        return std::hash<std::string_view>{}(text);
+    }
+    /// Two whole numbers can have one double. That gives SQLite a row too many to compare, and never one too
+    /// few.
+    [[nodiscard]] static std::size_t hash_of(double number) { return std::hash<double>{}(number); }
+    [[nodiscard]] std::size_t hash_of(const value &held) const
+    {
+        const std::optional<double> number = number_in(held);
+        return number ? hash_of(*number) : hash_of(std::string_view{text_for_sqlite(held)});
     }
 
     void learn_from(const std::optional<value> &held)
@@ -790,7 +839,6 @@ class stored_column
             return;
         const column_kind now = kind_of_a_value(*held);
         has_a_text_ = has_a_text_ || std::holds_alternative<std::string_view>(*held);
-        has_only_whole_numbers_ = has_only_whole_numbers_ && whole_number_in(*held).has_value();
         if (kind_ == column_kind::none)
             kind_ = now;
         else if (kind_ != now && now != column_kind::none)
@@ -837,7 +885,6 @@ class stored_column
     std::optional<field_name> path_;
     column_kind kind_ = column_kind::none;
     bool has_a_text_ = false;
-    bool has_only_whole_numbers_ = true;
 };
 
 /// Finds the rows that have a value: the rows whose hash falls into one bucket are a chain. SQLite compares
@@ -879,12 +926,6 @@ class hash_index
     std::vector<std::size_t> first_;
     std::vector<std::size_t> next_;
 };
-
-std::size_t hash_of(std::int64_t number)
-{
-    const auto bytes_of_it = std::bit_cast<std::array<char, sizeof number>>(number);
-    return std::hash<std::string_view>{}(std::string_view{bytes_of_it});
-}
 
 /// All the records of one command. SQLite can read them as often as a join needs it.
 class source
@@ -933,12 +974,7 @@ class source
         for (const std::vector<char> &item : items_) {
             const std::optional<record> fields = read_as<record>(without_the_format(item));
             const std::optional<value> held = from.value_in(item, held_in(fields));
-            if (!held)
-                hashes.emplace_back(std::nullopt);
-            else if (const std::optional<std::int64_t> number = whole_number_in(*held))
-                hashes.emplace_back(hash_of(*number));
-            else
-                hashes.emplace_back(std::hash<std::string>{}(text_for_sqlite(*held)));
+            hashes.push_back(held.transform([&from](const value &one) { return from.hash_of(one); }));
         }
         return &indexes_.try_emplace(wanted, std::move(hashes)).first->second;
     }
@@ -1018,18 +1054,20 @@ struct place_in_a_source {
         // Nothing is equal to NULL.
         if (type == SQLITE_NULL)
             return go_to(from->items().size());
-        // Beside a number, SQLite takes the text "05" for 5, so only like and like go through the index.
-        const bool is_a_number = from->columns().at(column).kind() == column_kind::number;
-        if (type != (is_a_number ? SQLITE_INTEGER : SQLITE_TEXT))
-            return go_to(0);
-        const std::string_view text = is_a_number ? std::string_view{} : text_of(wanted);
-        if (!is_a_number && number_from<double>(text))
+        // Beside a number, SQLite takes the text "05" for 5, so only like and like go through the index. A
+        // whole number that is too great for SQLite is a text there, and it has more digits than this.
+        const stored_column &searched = from->columns().at(column);
+        const bool is_a_number = type == SQLITE_INTEGER || type == SQLITE_FLOAT;
+        const std::string_view text = type == SQLITE_TEXT ? text_of(wanted) : std::string_view{};
+        constexpr std::size_t digits = std::numeric_limits<std::int64_t>::digits10;
+        if (is_a_number != searched.is_a_number() || type == SQLITE_BLOB ||
+            (text.size() > digits && number_from<double>(text)))
             return go_to(0);
         hash_index *const made = from->index_for(column);
         if (made == nullptr)
             return go_to(0);
         index = made;
-        hash = is_a_number ? hash_of(sqlite3_value_int64(wanted)) : std::hash<std::string_view>{}(text);
+        hash = is_a_number ? stored_column::hash_of(sqlite3_value_double(wanted)) : searched.hash_of(text);
         go_to(made->first_with(hash));
     }
     void go_on() { go_to(index == nullptr ? row + 1 : index->next_with(row, hash)); }
@@ -1518,9 +1556,11 @@ constexpr sqlite3_module module_of_a_source = [] {
             for (const auto &[place, each, usage] :
                  std::views::zip(std::views::iota(0), constraints, usages)) {
                 if (each.usable == 0 || each.op != SQLITE_INDEX_CONSTRAINT_EQ || each.iColumn < 0 ||
-                    from.columns().empty() || sqlite3_vtab_in(plan, place, -1) != 0 ||
-                    !from.columns().at(std::bit_cast<unsigned>(each.iColumn)).can_have_an_index() ||
-                    std::string_view{sqlite3_vtab_collation(plan, place)} != "BINARY")
+                    from.columns().empty() || sqlite3_vtab_in(plan, place, -1) != 0)
+                    continue;
+                const stored_column &searched = from.columns().at(std::bit_cast<unsigned>(each.iColumn));
+                if (!searched.can_have_an_index() ||
+                    sqlite3_vtab_collation(plan, place) != searched.collation_of_the_index())
                     continue;
                 // SQLite still compares what comes (`omit` stays 0). Without this plan it would search the
                 // whole table for each row of the other one.
@@ -1605,23 +1645,6 @@ int compare_the_meaning(void *, int size_of_left, const void *left, int size_of_
         return 0;
     return order == std::strong_ordering::less ? -1 : 1;
 }
-value meaning_as_a_time(std::string_view text)
-{
-    if (const std::optional<time_point> read = time_from(text))
-        return *read;
-    throw std::invalid_argument{std::format("{:?} is no time", text)};
-}
-/// The items of the last two addresses, because a comparison has two of them.
-value meaning_as_an_address(std::string_view text)
-{
-    static std::array<owned_item, 2> memory;
-    const std::optional<cbor::ip_address> read = whole_text_as<cbor::ip_address>(text);
-    if (!read)
-        throw std::invalid_argument{std::format("{:?} is no address", text)};
-    std::ranges::swap(memory.front(), memory.back());
-    return item_of(*read, memory.front());
-}
-
 /// `nan` and `inf` are numbers for the library and texts for SQLite, which are above every number.
 bool is_a_number_in_sql(std::string_view text)
 {
@@ -1663,44 +1686,80 @@ void refuse_texts_beside_numbers(const statement &program, const std::vector<std
         return affinity >= 'C' && affinity <= 'E';
     };
     constexpr auto comparisons = std::to_array<std::string_view>({"Eq", "Ne", "Lt", "Le", "Gt", "Ge"});
-    std::map<int, std::string> texts;
-    std::set<int> beside_numbers;
-    std::set<int> beside_an_expression;
-    std::set<int> from_arguments;
-    while (sqlite3_step(program.get()) == SQLITE_ROW) {
+    // The places that these write into. SQLite uses a place again, and then the text in it is gone. One that
+    // is not known here leads to an error too many, and never to one too few.
+    constexpr auto write_into_the_third = std::to_array<std::string_view>(
+        {"Column", "VColumn", "Concat", "Function", "PureFunc", "Add", "Subtract", "Multiply", "Divide",
+         "Remainder", "And", "Or", "BitAnd", "BitOr", "ShiftLeft", "ShiftRight"});
+    constexpr auto write_into_the_second = std::to_array<std::string_view>(
+        {"Integer", "Real", "Null", "Copy", "SCopy", "Rowid", "Not", "BitNot", "IsTrue"});
+    struct text_of_the_statement {
+        int at;
+        std::string held;
+        bool is_from_an_argument;
+        int gone;
+    };
+    struct use {
+        int at;
+        int step;
+    };
+    std::vector<text_of_the_statement> texts;
+    std::vector<use> beside_numbers;
+    std::vector<use> beside_an_expression;
+    int step = 0;
+    const auto remove = [&](int at) {
+        for (text_of_the_statement &each : texts)
+            if (each.at == at)
+                each.gone = std::ranges::min(each.gone, step);
+    };
+    const auto add = [&](std::string held, bool is_from_an_argument) {
+        const int at = number(place::second);
+        remove(at);
+        texts.push_back({at, std::move(held), is_from_an_argument, std::numeric_limits<int>::max()});
+    };
+    for (; sqlite3_step(program.get()) == SQLITE_ROW; ++step) {
         const std::string operation = text(place::operation);
         if (operation == "String8")
-            texts.insert_or_assign(number(place::second), text(place::fourth));
+            add(text(place::fourth), false);
         else if (operation == "Variable")
-            from_arguments.insert(number(place::second)),
-                texts.insert_or_assign(number(place::second),
-                                       bound.at(std::bit_cast<unsigned>(number(place::first)) - 1U));
+            add(bound.at(std::bit_cast<unsigned>(number(place::first)) - 1U), true);
         else if (operation == "Cast")
-            texts.erase(number(place::first));
+            remove(number(place::first));
+        else if (std::ranges::contains(write_into_the_third, operation))
+            remove(number(place::third));
+        else if (std::ranges::contains(write_into_the_second, operation))
+            remove(number(place::second));
         else if (std::ranges::contains(comparisons, operation)) {
             const unsigned affinity =
                 std::bit_cast<unsigned>(number(place::fifth)) & affinity_of_a_comparison;
-            if (is_for_numbers(affinity))
-                beside_numbers.insert({number(place::first), number(place::third)});
-            else if (affinity != affinity_text && !text(place::fourth).starts_with("typed"))
-                beside_an_expression.insert({number(place::first), number(place::third)});
+            const bool has_a_meaning = affinity == affinity_text || text(place::fourth).starts_with("typed");
+            for (const int at : {number(place::first), number(place::third)})
+                if (is_for_numbers(affinity))
+                    beside_numbers.push_back({at, step});
+                else if (!has_a_meaning)
+                    beside_an_expression.push_back({at, step});
         } else if (operation == "MakeRecord" || operation == "Affinity")
             for (const auto &[at, affinity] :
                  std::views::zip(std::views::iota(number(place::first)), text(place::fourth)))
                 if (is_for_numbers(affinity))
-                    beside_numbers.insert(at);
+                    beside_numbers.push_back({at, step});
     }
-    // `length(name) > ?` compares a number with a text, and SQLite says nothing about it.
-    for (const auto &[at, held] : texts)
-        if (beside_an_expression.contains(at)) {
-            refuse_a_meaning_beside_an_expression(held);
-            if (from_arguments.contains(at) && number_from<double>(held))
+    const auto stands_in = [](const std::vector<use> &uses, const text_of_the_statement &wanted) {
+        return std::ranges::any_of(
+            uses, [&wanted](const use &each) { return each.at == wanted.at && each.step <= wanted.gone; });
+    };
+    for (const text_of_the_statement &each : texts) {
+        // `length(name) > ?` compares a number with a text, and SQLite says nothing about it.
+        if (stands_in(beside_an_expression, each)) {
+            refuse_a_meaning_beside_an_expression(each.held);
+            if (each.is_from_an_argument && number_from<double>(each.held))
                 throw std::invalid_argument{std::format(
-                    "{:?} stands beside an expression: write cast(? as integer), or cast(? as text)", held)};
+                    "{:?} stands beside an expression: write cast(? as integer), or cast(? as text)",
+                    each.held)};
         }
-    for (const auto &[at, held] : texts)
-        if (beside_numbers.contains(at) && !is_a_number_in_sql(held))
-            throw std::invalid_argument{std::format("{:?} stands beside a number and is none", held)};
+        if (stands_in(beside_numbers, each) && !is_a_number_in_sql(each.held))
+            throw std::invalid_argument{std::format("{:?} stands beside a number and is none", each.held)};
+    }
 }
 
 /// Prepares the statement. It starts the tool of each table that SQLite does not know yet, and makes a column

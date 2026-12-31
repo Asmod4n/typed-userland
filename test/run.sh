@@ -636,6 +636,17 @@ is "tuql: an index gives each partner" "1-2 1-2 2-2 2-2 -1 " "$("$bin/tuql" "sel
 is "tuql: an index and a left join" '{"n": 7} ' "$("$bin/tuql" "select count(*) as n from stdin x left join stdin y on x.up = y.id" <"$work/u/join" | raw)"
 is "tuql: an index of texts" '{"n": 6} ' "$("$bin/tuql" "select count(*) as n from stdin x join stdin y on x.n = y.n" <"$work/u/join" | raw)"
 is "tuql: a text beside a number needs no index" '{"n": 2} ' "$("$bin/tuql" "select count(*) as n from stdin x join stdin y on x.n = y.id" <"$work/u/join" | raw)"
+is "tuql: an index and an expression" '{"n": 5} ' "$("$bin/tuql" "select count(*) as n from stdin x join stdin y on y.id = x.up || ''" <"$work/u/join" | raw)"
+cat >"$work/u/kinds" <<'END'
+55799({"a": IP'10.0.0.1', "b": "0:0:0:0:0:0:0:1", "t": DT'2026-12-31T06:00:00Z', "f": 2.0, "w": 2, "y": true})
+{"a": IP'::1', "b": "10.0.0.1", "t": DT'2026-12-31T07:00:00+01:00', "f": 2.5, "w": 9007199254740993, "y": false})
+END
+sed -i 's/})$/}/; 1s/}$/})/' "$work/u/kinds"
+is "tuql: an index of addresses in two spellings" '{"n": 2} ' "$("$bin/tuql" "select count(*) as n from stdin x join stdin y on x.a = y.b" <"$work/u/kinds" | raw)"
+is "tuql: an index of addresses" '{"n": 2} ' "$("$bin/tuql" "select count(*) as n from stdin x join stdin y on x.a = y.a" <"$work/u/kinds" | raw)"
+is "tuql: an index of times" '{"n": 4} ' "$("$bin/tuql" "select count(*) as n from stdin x join stdin y on x.t = y.t" <"$work/u/kinds" | raw)"
+is "tuql: an index of fractions" '{"n": 1} ' "$("$bin/tuql" "select count(*) as n from stdin x join stdin y on x.f = y.w" <"$work/u/kinds" | raw)"
+is "tuql: an index of bools" '{"n": 2} ' "$("$bin/tuql" "select count(*) as n from stdin x join stdin y on x.y = y.y" <"$work/u/kinds" | raw)"
 is "tuql: a join of 20000 records with themselves" '{"n": 20000} ' "$(seq 20000 | sed 's/.*/{"id": &}/' | timeout 20 "$bin/tuql" "select count(*) as n from stdin a join stdin b on a.id = b.id" | raw)"
 is "tuql: the lines of a text" '{"text": "b"} ' "$(printf 'b\na\n' | "$bin/tuql" select text order by text desc limit 1 | raw)"
 is "tuql: a pipe with no records" "undefined " "$("$bin/ls" "$work/t" | "$bin/where" size gt 100 | "$bin/tuql" select name where size gt 1 | raw)"
