@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <iostream>
 #include <istream>
 #include <memory_resource>
 #include <new>
@@ -63,6 +64,16 @@ inline constexpr std::size_t size_of_the_longest_tag = head_of_self_described_ed
 [[nodiscard]] constexpr bool says_that_it_is_typed(std::string_view start) noexcept
 {
     return says_that_it_is_cbor(start) || start.starts_with(head_of_self_described_edn);
+}
+
+enum class format : std::uint8_t { cbor, edn };
+
+/// What the tag at the start of the standard input says. The first command of a pipeline chooses the format, and
+/// every other one goes on with it. Nothing, where there is no input, or no tag on it.
+[[nodiscard]] inline std::optional<format> &format_of_the_pipeline() noexcept
+{
+    static std::optional<format> one;
+    return one;
 }
 
 /// What a text is that has no tag of CBOR.
@@ -177,6 +188,19 @@ class item_reader
                                              make_error_code(code).message())};
     }
 
+    /// Reads on as long as the input can still start with this tag.
+    void wait_for_the_whole(std::string_view tag, std::size_t place)
+    {
+        const auto start = [&] { return std::string_view{buffer_}.substr(place); };
+        while (start().size() < tag.size() && tag.starts_with(start()) && more_bytes_come())
+            continue;
+    }
+    void note(format said) const
+    {
+        if (&source_ == &std::cin)
+            format_of_the_pipeline() = said;
+    }
+
     void learn_the_format()
     {
         std::size_t place = std::string_view::npos;
@@ -191,11 +215,14 @@ class item_reader
             buffer_.clear();
             return;
         }
-        while (buffer_.size() < head_of_self_described_cbor.size() &&
-               head_of_self_described_cbor.starts_with(std::string_view{buffer_}) && more_bytes_come())
-            continue;
-        if (says_that_it_is_cbor(std::string_view{buffer_}) || starts_a_record(buffer_.front()))
+        wait_for_the_whole(head_of_self_described_cbor, 0);
+        if (says_that_it_is_cbor(std::string_view{buffer_}))
+            return note(format::cbor);
+        if (starts_a_record(buffer_.front()))
             return;
+        wait_for_the_whole(head_of_self_described_edn, place);
+        if (std::string_view{buffer_}.substr(place).starts_with(head_of_self_described_edn))
+            note(format::edn);
         if (can_be_lines()) {
             const auto are_records = [&] {
                 return starts_with_records(std::string_view{buffer_}.substr(place));

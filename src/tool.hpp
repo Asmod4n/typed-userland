@@ -45,8 +45,6 @@ enum class role {
 
 inline constexpr int exit_code_of_an_error = 2;
 
-enum class format : std::uint8_t { cbor, edn };
-
 /// What goes where, for the results and for the errors.
 struct formats {
     format in_a_pipe = format::cbor;
@@ -70,10 +68,11 @@ struct formats {
 };
 
 /// TYPED_PIPE, TYPED_TERM and TYPED_FILE hold `cbor` or `edn`. Unset and empty are the same. A value that is
-/// not known is an error, so that a typing mistake does not change the format without a word.
+/// not known is an error, so that a typing mistake does not change the format without a word. Where TYPED_PIPE
+/// says nothing, a tool gives to a pipe what it got from the pipe.
 inline formats formats_of_the_environment()
 {
-    formats chosen;
+    formats chosen{.in_a_pipe = format_of_the_pipeline().value_or(format::cbor)};
     const auto read = [&chosen](const char *name, format &into) {
         const char *const set = std::getenv(name);
         const std::string_view word = set == nullptr ? std::string_view{} : std::string_view{set};
@@ -149,13 +148,16 @@ class record_writer
   private:
     void put(std::span<const char> item)
     {
+        // The first item goes out after the start of the input came in, so the format is known now.
+        if (!format_)
+            format_ = formats_of_the_environment().for_the(output::results);
         if (format_ == format::edn)
             print_as_edn(std::cout, item);
         else
             std::cout.write(item.data(), std::ssize(item));
     }
 
-    format format_ = formats_of_the_environment().for_the(output::results);
+    std::optional<format> format_;
     bool has_written_ = false;
     std::vector<char> item_;
 };

@@ -32,6 +32,9 @@ The variables `TYPED_PIPE`, `TYPED_TERM` and `TYPED_FILE` change this: each hold
 errors. A terminal takes EDN only. One of them is enough to turn the typed work on. An error is a record with the keys
 `error` and `tool`, and with `path` where a file has the fault.
 
+The first command of a pipeline chooses the format. Every other tool reads the tag at the start of its input and gives the same format to the next
+pipe, so only the first command needs the variable. A tool with a `TYPED_PIPE` of its own does what that says.
+
 The tools read CBOR, EDN, and JSON as one array, as one object or as lines.
 
 A tool writes tag 55799 (self-described CBOR) before its first record in a pipe, so the next tool knows what comes. With
