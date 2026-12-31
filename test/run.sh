@@ -402,6 +402,13 @@ for pattern in 192.0.2.42/24 192.0.2.0/33 '192.%' "1.2.3.4', 5" ''; do refuses_t
 network_field() { printf "{\"a\": IP'192.0.2.0/24'}" | "$bin/where" a like 192.0.2.0/24; }; fault "like: a network is no address" network_field
 fault "like: a number" "$bin/where" size like 5 <"$work/seq"
 
+# The table of show
+is "show: a quote and a backslash stand as they are" 'say "x\y"' "$(printf 'say "x\\y"\n' >"$work/quote"; "$bin/cat" "$work/quote" | "$bin/show" text | tail -n +2)"
+is "show: a text that looks like an escape is escaped" '"\"x\""' "$(printf '"x"\n' >"$work/quote"; "$bin/cat" "$work/quote" | "$bin/show" text | tail -n +2)"
+is "show: a control character with a quote is an escape" '"a\"\u{1b}"' "$(printf 'a"\033\n' >"$work/quote"; "$bin/cat" "$work/quote" | "$bin/show" text | tail -n +2)"
+is "show: two halves of a character with a quote in between are an escape" '"a\x{c3}\"\x{9b}"' "$(printf 'a\303"\233\n' >"$work/quote"; "$bin/cat" "$work/quote" | "$bin/show" text | tail -n +2)"
+is "show: no spaces at the end of a row" 0 "$("$bin/ls" "$work/d" | "$bin/show" size name | grep -c ' $')"
+
 # Open files, and the counters of the system
 /usr/bin/sleep 60 <"$work/d/five" 7>>"$work/log" 8<>"$work/log" & reader=$!
 sleep 0.1

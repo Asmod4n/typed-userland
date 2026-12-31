@@ -32,12 +32,16 @@ inline void print_as_edn(std::ostream &destination, std::span<const char> item)
 }
 
 /// A control character or a byte that is not UTF-8 comes out as an escape, so no input can steer the
-/// terminal.
+/// terminal. A cell in quotes is always such an escape: a text that starts with a quote is escaped too, and
+/// every other text with a quote or a backslash in it stands as it is.
 [[nodiscard]] inline std::string made_safe(std::string_view text)
 {
-    const std::string escaped = std::format("{:?}", text);
-    const std::string_view inside = std::string_view{escaped}.substr(1, escaped.size() - 2);
-    return inside == text ? std::string{text} : escaped;
+    std::string others{text};
+    // Not taken out: that could join two halves of a character that stand apart in the text.
+    std::ranges::replace_if(others, [](char each) { return each == '"' || each == '\\'; }, 'x');
+    if (!text.starts_with('"') && std::format("{:?}", others) == std::format("\"{}\"", others))
+        return std::string{text};
+    return std::format("{:?}", text);
 }
 
 [[nodiscard]] inline std::string text_of(const value &field)
@@ -94,9 +98,13 @@ inline void print_the_table(std::ostream &destination, const std::vector<line> &
     for (const line &each : lines)
         for (const auto &[width, cell] : std::views::zip(widths, each))
             width = std::ranges::max(width, cell.size());
+    // Nothing stands behind the last column, so it needs no spaces.
+    if (!widths.empty())
+        widths.back() = 0;
     for (const line &each : lines) {
+        std::string_view between;
         for (const auto &[width, cell] : std::views::zip(widths, each))
-            std::print(destination, "{:<{}}  ", cell, width);
+            std::print(destination, "{}{:<{}}", std::exchange(between, "  "), cell, width);
         std::println(destination);
     }
 }
