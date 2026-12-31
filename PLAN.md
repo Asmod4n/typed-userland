@@ -53,7 +53,7 @@ over the SQL, the library reads the value, and SQLite gets a parameter in its pl
 
 - Asked for by the owner on 2026-12-31: a tool for `select`, which chooses the fields at the start of a pipe, beside `where` and `show`. It only
   reads. There is no file of settings. `select` is a word of bash itself, and `query` is a command
-  of Nushell 0.118, so the owner chose `tql`. `where` is a word of zsh and tcsh too: `ps | where ...` does not reach this program there. The first version needs no `order by`, because `sort` does it: a sort in SQLite compares after the record is gone,
+  of Nushell 0.118, so the owner chose `tuql` (Typed Userland Query Language). `where` is a word of zsh and tcsh too: `ps | where ...` does not reach this program there. The first version needs no `order by`, because `sort` does it: a sort in SQLite compares after the record is gone,
   and it can write files.
 
 - Asked for by the owner on 2026-12-31: a filter that passes the lines of a text that fit, and then takes typed values out of
