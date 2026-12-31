@@ -61,6 +61,18 @@ over the SQL, the library reads the value, and SQLite gets a parameter in its pl
 - An idea: `values` could be an option of `show`.
 - There is no license file yet.
 
+## Next: the Tab key gives everything that is legal here
+
+Asked for by the owner on 2026-12-31: where the start of the line chooses CBOR or EDN, Tab gives all that can stand at this place, from the next command
+on. The first tools are `ls`, `ps` and `df`. Not built.
+
+- The formats of `kinds.inc` give the names of the fields, their types and the words such as `file` and `folder`. Nothing on the line is run.
+- Tried in a terminal on 2026-12-31: zsh (`$BUFFER`) and fish (`commandline -b`) give a completion the whole line. bash 5.2 gives it the
+  command behind the pipe only (`COMP_LINE` is `where s`), also with `complete -C`. A `bind -x` in front of `complete` on the Tab key saves
+  `READLINE_LINE` first, and the completion of files works as before.
+- 26 images of distributions were read, without running them: 23 have bash for root, alpine and chimera have `sh`, and for one (gentoo) nothing was found.
+  Images are not installers: CachyOS gives a person fish, and Kali zsh.
+
 ## Every record goes through `cbor::schema`
 
 Asked for by the owner on 2026-12-31: no call of `cbor::structs` is left, each struct is registered with its tag, and a
