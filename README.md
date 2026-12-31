@@ -111,6 +111,14 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
 - `lspci`, `lsusb`, `lsmod`: every device and every module of the kernel. The names of devices come from `pci.ids` and `usb.ids`, where
   the system has them. `-DSYSTEM_ROOT=/some/folder` lets them read a copy of `/sys`, `/proc/modules` and the two lists.
 - `vmstat`: one record with what the system has done since its start.
+- `where "condition"`: a condition of SQL, which SQLite reads. Nothing is stored: a record passes or not, one after the other.
+  - `where "size > 1000000 and name like '%.log'"`, `where "date(modified) = '2026-12-17' and time(modified) between '05:00' and '05:15'"`,
+    `where "remote like '192.0.2.0/24' or remote = '198.51.100.1'"`
+  - A name is a field. A path and a word of SQL need double quotes: `"user.name" = 'ann'`, `"group" = 1`. A text needs single ones.
+  - The kind that the field has in CBOR decides: `size > 'big'` is an error, and a time compares as a time. `like` is the one below.
+  - Times are in UTC. `time()`, `date()` and every other function of SQLite work, and what they give is a value of SQLite: it has
+    numbers and texts only, and there `size * 2 > 'big'` is false and no error. So is `size = name`, two fields of different kinds.
+  - A field has one kind in the whole input. A list and a map have the order of their bytes.
 - `where field eq|ne|lt|le|gt|ge|has value`: the value is read as the type of the field. For every other kind of field it
   is EDN, which names the type: `where ip eq "IP'192.0.2.1'"`. `eq` and `ne` take every kind.
 - `where field like pattern`: a pattern as in SQL for a text and a byte string: `%` is any number of characters, `_` is one, and `\`
@@ -134,7 +142,7 @@ Of a key that stands twice, every tool reads the first.
 
 ## Build
 
-It needs GCC 16, CMake, Ninja, lightning-cbor and [simdutf](https://github.com/simdutf/simdutf), for example the package
+It needs GCC 16, CMake, Ninja, lightning-cbor, SQLite (`libsqlite3-dev`) and [simdutf](https://github.com/simdutf/simdutf), for example the package
 `libsimdutf-dev`.
 
 ```

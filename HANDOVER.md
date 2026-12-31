@@ -8,7 +8,7 @@ For the Claude Code session that takes over. `README.md` says what the program i
 2. Commit and push it as it is, on one branch for development. No pull requests.
 3. Get lightning-cbor (`Asmod4n/lightning-cbor`, branch `dev`) next to it. The last state that was used is 88e1e75. Do not change that
    repository from here: report a fault to the owner.
-4. Build and test. It needs GCC 16, CMake, Ninja and simdutf (`libsimdutf-dev`):
+4. Build and test. It needs GCC 16, CMake, Ninja, SQLite (`libsqlite3-dev`) and simdutf (`libsimdutf-dev`):
 
 ```
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-16 \
@@ -21,7 +21,7 @@ Do not put `build` into PATH for the tests: they use the plain `tail`, `sort` an
 
 ## State
 
-The program builds with GCC 16.0.1 and lightning-cbor 88e1e75 (and with 6c1aeee), and 281 of 281 tests are green in the build `Release`. There are tests
+The program builds with GCC 16.0.1 and lightning-cbor 88e1e75 (and with 6c1aeee), and 330 of 281 tests are green in the build `Release`. There are tests
 for the tags of the formats, and for `lsof`, `vmstat`, `lspci`, `lsusb` and `lsmod`. For the last three, the build makes a second program,
 `typed-userland-with-test-system`, which reads the folder `test-system` of the build in the place of `/sys`.
 
@@ -33,13 +33,15 @@ all records. It now goes out as a byte string. The check is `simdutf::validate_u
 1. `ps` was measured: 5.1 ms for 84 processes and 157 threads. A search with `cat big.log | where text has word` in 200000 lines (15 MB)
    takes about 40 ms, and `grep -nF` takes 3 ms. Most of it is the work of `where` for each record. A search in the whole block before a
    record is made, as in ripgrep, took 8 ms in a trial.
+   `where` with SQL takes 9 to 17 ms more than the form with three words, and every tool starts as fast as before (1.4 ms).
+   `src/sql.cpp` is the one file that calls SQLite. Each column has a collation of its own, which compares by the kind of the field.
 2. clang-tidy 23 finds no fault (`test/clang_tidy.sh`). Run the check with Safe C++ (`safec++ -fsyntax-only`, see `test/safe_cxx.sh` in lightning-cbor).
 3. The session works with these tools itself. What it needs often and what has no typed tool yet comes next.
 
 ## Rules of the owner that decide most questions
 
 - Safety first, then speed. A wrong use does not compile. No cast that the compiler cannot prove, no pointer step, no bounds check
-  and no C function by hand. `src/platform.cpp` is the one file that calls the system.
+  and no C function by hand. `src/platform.cpp` is the one file that calls the system, and `src/sql.cpp` the one that calls SQLite.
 - What the standard library or lightning-cbor has is not built again. Each check exists once.
 - A statement about speed comes from a measurement.
 - The owner decides a design, a name with no source, and a question of safety.

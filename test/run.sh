@@ -163,6 +163,45 @@ printf '{"l": [1]} {"l": [2]}' >"$work/lists.edn"; fault "lists have no order" "
 is "an escape in a list does not reach the terminal" 0 "$(printf '{"l": ["\\u001b[31m"]}' | "$bin/show" l | grep -c "$(printf '\033')")"
 
 # Only the source needs the switch
+cat >"$work/sql.edn" <<'EDN'
+{"size": 5, "name": "five", "ip": IP'192.0.2.5', "b": true, "f": 1.5, "u": {"n": "ann"}, "big": 18446744073709551615, "group": 1}
+{"size": 300, "name": "B%x", "ip": IP'198.51.100.1', "b": false, "f": 0.5, "u": {"n": "bob"}, "big": 4, "group": 2, "opt": 7, "tx": "z"}
+EDN
+sql() { "$bin/where" "$1" <"$work/sql.edn" | "$bin/show" size | cells | tr '\n' ' '; }
+sql_is() { is "sql: $2" "$1" "$(sql "$2")"; }
+sql_fault() { fault "sql: $1" "$bin/where" "$1" <"$work/sql.edn"; }
+sql_is "300 " "size > 9"
+sql_is "5 " "size between 5 and 299 and name like 'f%'"
+sql_is "300 " "not (size = 5 or name = 'five')"
+sql_is "" "name like 'F%'"
+sql_is "300 " "name like '%\\%%'"
+sql_is "5 " "ip like '192.0.2.0/24'"
+sql_is "5 " "ip = '192.0.2.5'"
+sql_is "5 300 " "ip in ('192.0.2.5', '198.51.100.1', '192.0.2.7')"
+sql_is "5 300 " "size in (300, 9, 10, 5)"
+sql_is "300 " "tx in ('x', 'y', 'z')"
+sql_is "5 " "b"
+sql_is "5 " "b = true and f > 1"
+sql_is "5 " "\"u.n\" = 'ann' and \"group\" = 1"
+sql_is "5 " "big > 5 and big = '18446744073709551615'"
+sql_is "300 " "opt = 7"
+sql_is "5 " "opt is null"
+sql_is "300 " "size * 2 > 100 -- and more"
+sql_is "300 " "length(name) = 3"
+sql_is "" 0
+for wrong in "size > 'big'" "1 = 2 or size > 'big'" "not (size > 'big')" "size between 5 and 'x'" "f = '0.3'" "opt in (7, 8, 9)" "size like '5%'" \
+	"1 or sise > 5" "\"sise\" > 5" "u.n = 'ann'" "rowid > 1" "\"\"" "size > ?" "size > 5 and" "1) order by (size" "1); select (1" "exists(select 1 from r)" \
+	"(select 1 from sqlite_master)" "load_extension('x')" "count(*) > 1" "name like 'f%' escape 'x'"; do sql_fault "$wrong"; done
+printf '{"a": 1}\n{"a": "x"}\n' >"$work/kinds"
+fault "sql: a field of two kinds" "$bin/where" "a = 1" <"$work/kinds"
+fault "where with two words" "$bin/where" size gt <"$work/sql.edn"
+is "sql: a day and a range of the clock" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" "date(modified) = '2020-05-06' and time(modified) between '07:00' and '07:15'" | names)"
+is "sql: a time" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" "modified < '2021-01-01'" | names)"
+is "sql: the exact second" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" "modified = '2020-05-06T07:08:09Z'" | names)"
+fault "sql: a text that is no time" "$bin/where" "modified < 'yesterday'" <"$work/seq"
+is "sql: no input" "d9d9f7f7" "$("$bin/where" "size > 1" </dev/null | od -An -tx1 | tr -d ' \n')"
+fault "sql: an input that is cut" "$bin/where" "size > 1" <"$work/cut"
+is "sql: a record passes before the input ends" yes "$({ "$bin/ls" "$work/d"; sleep 0.6; } | "$bin/where" "name = 'five'" | { timeout 0.3 head -c 20 | wc -c >"$work/early"; cat >/dev/null; }; [ "$(cat "$work/early")" -gt 0 ] && echo yes)"
 unset TYPED_PIPE
 is "one switch at the start of the line" "big five empty " "$(TYPED_PIPE=cbor "$bin/ls" "$work/d" | "$bin/where" type eq file | "$bin/where" hidden eq false | "$bin/where" size ne 2 | "$bin/sort" -r size | "$bin/head" -n 3 | "$bin/show" name | cells | tr '\n' ' ')"
 is "no match and then a field" "" "$(TYPED_PIPE=cbor "$bin/ls" "$work/d" | "$bin/where" size gt 999999999 | "$bin/sort" size | "$bin/uniq" type | "$bin/show" 2>&1)"

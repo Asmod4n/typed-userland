@@ -14,6 +14,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 # lightning-cbor uses it where it is there. Here a name of a file or of a device needs the check always.
 find_package(simdutf REQUIRED)
+# `where` reads its condition with it. The archive, so that no other tool waits for a library at its start.
+find_library(SQLITE_ARCHIVE libsqlite3.a REQUIRED)
+find_path(SQLITE_HEADERS sqlite3.h REQUIRED)
 add_subdirectory(${LIGHTNING_CBOR_DIR} lightning-cbor EXCLUDE_FROM_ALL)
 
 add_library(platform STATIC src/platform.cpp)
@@ -27,12 +30,13 @@ list(TRANSFORM TOOLS REPLACE "(.+)" "src/\\1.cpp" OUTPUT_VARIABLE SOURCES)
 set(SOURCES_WITH_THE_ROOT src/lsmod.cpp src/lspci.cpp src/lsusb.cpp)
 list(REMOVE_ITEM SOURCES ${SOURCES_WITH_THE_ROOT})
 # One file does the work of several names.
-list(APPEND SOURCES src/digest.cpp src/from_json.cpp)
+list(APPEND SOURCES src/digest.cpp src/from_json.cpp src/sql.cpp)
 list(APPEND TOOLS b2sum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum
                   findmnt ip journalctl lsblk lscpu systemctl top)
 add_library(common OBJECT src/main.cpp src/secrets.cpp ${SOURCES})
 target_compile_definitions(common PRIVATE PROGRAM_NAME="${PROJECT_NAME}" SECRETS_FILE="${SECRETS_FILE}")
-target_link_libraries(common PUBLIC platform lightning-cbor::cbor simdutf::simdutf)
+target_link_libraries(common PUBLIC platform lightning-cbor::cbor simdutf::simdutf ${SQLITE_ARCHIVE} m)
+target_include_directories(common SYSTEM PRIVATE ${SQLITE_HEADERS})
 set(PROGRAM_FOR_THE_TESTS ${PROJECT_NAME}-with-test-system)
 add_executable(${PROJECT_NAME} ${SOURCES_WITH_THE_ROOT})
 add_executable(${PROGRAM_FOR_THE_TESTS} ${SOURCES_WITH_THE_ROOT})

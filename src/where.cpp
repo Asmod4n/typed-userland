@@ -1,5 +1,7 @@
-// where field eq|ne|lt|le|gt|ge|has|like value: passes the records whose field fits, byte for byte.
+// where condition, in SQL, or where field eq|ne|lt|le|gt|ge|has|like value: passes the records that fit, byte
+// for byte.
 #include "like.hpp"
+#include "sql.hpp"
 #include "tool.hpp"
 #include "tools.hpp"
 
@@ -39,8 +41,13 @@ bool holds(const value &field, const value &part)
 
 void filter(const arguments &given, record_writer &output)
 {
+    if (given.size() == 1)
+        return pass_the_records_that_fit(std::string{given.front()}, std::cin,
+                                         [&output](std::span<const char> item) { output.write(item); });
     if (given.size() != 3)
-        throw std::invalid_argument{"use: where field eq|ne|lt|le|gt|ge|has|like value"};
+        throw std::invalid_argument{
+            "use: where \"size > 5 and name like '%.log'\", a condition of SQL, or where "
+            "field eq|ne|lt|le|gt|ge|has|like value"};
     const field_name name{given.at(0)};
     const auto chosen = std::ranges::find(comparisons, given.at(1), &comparison::word);
     const bool asks_for_a_part = given.at(1) == "has";
