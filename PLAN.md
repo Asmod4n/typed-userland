@@ -42,8 +42,9 @@ over the SQL, the library reads the value, and SQLite gets a parameter in its pl
   the shell. A trial asked `/proc` which process has the other end of the pipe: right in every one of 720 runs with bash, zsh and dash,
   1.0 to 1.9 ms more for each source. ksh makes its `|` of a pair of sockets, which this does not find. A `TYPED_PIPE=cbor` before one
   command does not reach a source in `<( )`.
-- Asked for by the owner on 2026-12-31: for a join, an argument of the tool for `select` starts a source itself, with a named tag in EDN.
-  The name of the tag is open.
+- Asked for by the owner on 2026-12-31: for a join, an argument of the tool for `select` starts a source itself, with the named tag `run` in EDN,
+  such as `p=run'ps'`. The command in it can have arguments. As everywhere, a tool gives all that is fast and safe by itself, and an argument asks for
+  more, such as `run'ps --secrets'`. The number of the tag is open.
 
 - Asked for by the owner on 2026-12-31: a tool for `select`, which chooses the fields at the start of a pipe, beside `where` and `show`. It only
   reads. There is no file of settings. `select` is a word of bash itself, and `query` is a command
