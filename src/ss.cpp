@@ -86,16 +86,19 @@ std::map<std::uint64_t, std::vector<known_process>> processes_of_the_sockets()
         const auto id = number_from<std::int64_t>(entry.path().filename().string());
         if (!id)
             continue;
+        const held_folder held{entry.path()};
+        if (!held.is_there())
+            continue;
         std::optional<std::string> name;
         std::error_code ignored;
-        for (std::filesystem::directory_iterator each{entry.path() / "fd", ignored}, end; each != end;
+        for (std::filesystem::directory_iterator each{folder_with_the_files(held.path()) / "fd", ignored}, end; each != end;
              each.increment(ignored)) {
             std::error_code has_closed;
             const std::string target = std::filesystem::read_symlink(each->path(), has_closed).string();
             if (has_closed || !target.starts_with(head) || !target.ends_with(']'))
                 continue;
             if (!name) {
-                name = text_in(entry.path() / "comm").value_or("");
+                name = text_in(held.path() / "comm").value_or("");
                 if (name->ends_with('\n'))
                     name->pop_back();
             }
@@ -133,18 +136,21 @@ void list_the_sockets(const arguments &given, record_writer &output)
             const std::size_t colon = std::ranges::min(queues.find(':'), queues.size() - 1);
             const auto user_id = number_of_base<std::uint32_t>(word_at(place::user), 10);
             const auto inode = number_of_base<std::uint64_t>(word_at(place::inode), 10);
+            const state_of_a_socket state = word_for_the_state(protocol, word_at(place::state));
+            const bool is_of_nobody = state == state_of_a_socket::time_wait;
             records::socket made{
                 .protocol = protocol.starts_with("tcp") ? protocol_of_a_socket::tcp : protocol_of_a_socket::udp,
-                .state = word_for_the_state(protocol, word_at(place::state)),
+                .state = state,
                 .local = local.where,
                 .local_port = local.port,
                 .remote = remote.where,
                 .remote_port = remote.port,
                 .receive_queue = number_of_base<std::uint64_t>(queues.substr(colon + 1), hexadecimal),
                 .send_queue = number_of_base<std::uint64_t>(queues.substr(0, colon), hexadecimal),
-                .user = users.of(user_id),
-                .user_id = user_id,
-                .inode = inode,
+                // Nobody owns a connection that only waits for its end, and the kernel writes 0, the number of root.
+                .user = is_of_nobody ? std::nullopt : users.of(user_id),
+                .user_id = {!is_of_nobody, is_of_nobody ? 0 : user_id},
+                .inode = {inode != 0, inode},
                 .processes = {}};
             if (const auto known = owners.find(inode); known != owners.end())
                 for (const known_process &each : known->second)

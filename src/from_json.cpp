@@ -141,7 +141,10 @@ template <fixed_text Name> std::size_t always(const arguments &) noexcept
 }
 
 constexpr std::array every_tool{
-    tool_with_json{"findmnt", "--json --bytes --list --output-all", "filesystems", has_no_option,
+    // Without the sizes: the question for them never ends where a server is gone. df has them, with a limit of time.
+    tool_with_json{"findmnt",
+                   "--json --bytes --list --output SOURCE,TARGET,FSTYPE,OPTIONS,VFS-OPTIONS,FS-OPTIONS,LABEL,UUID,"
+                   "PARTLABEL,PARTUUID,MAJ:MIN,FSROOT,TID,ID,OPT-FIELDS,PROPAGATION", "filesystems", has_no_option,
                    always<"findmnt">},
     tool_with_json{"ip", "-json", "", only_shows, format_of_ip},
     tool_with_json{"journalctl", "--output=json --all --no-pager", "", chooses_lines, always<"journal">},

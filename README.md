@@ -71,6 +71,7 @@ TYPED_PIPE=cbor ls | where size gt 1000 | sort -r size | show name size user
 ```
 
 Only the source needs it. An option that only the GNU tool has, such as `ls -l`, runs the GNU tool, also with the switch.
+With records on its input, such an option is an error: `ls | wc -l` would count bytes. `ls | wc` counts the records.
 Set it before one command and do not export it: a script that reads the output of a plain `ls` needs the text. A filter such as `sort` looks for the tag at the start of its input. EDN with no tag and JSON are text, so `sort` needs the switch for them. `where` and `show` have no GNU tool, so they
 read them always.
 
@@ -130,7 +131,7 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
   - `tuql` holds all records of its tables in memory, 256 MiB at most together. A join with `=` between two fields of one kind
     makes an index in memory at the second search. Every other join, such as one with `<`, compares each record with each one. There is
     no limit for the time. `git status` is not in the list, because it runs programs that the settings of a repository name.
-- `df`: every mount, with `source`, `target`, `type`, `size`, `used`, `available` (bytes), `used_percent`, `inodes`,
+- `df`: every mount, with `source`, `target`, `type`, `device`, `covered`, `size`, `used`, `available` (bytes), `used_percent`, `inodes`,
   `inodes_used`, `inodes_available` and `inodes_used_percent`.
 - `ps`: every process, from `/proc`. `src/records.hpp` lists the fields: names and arguments, users and groups, times, memory,
   scheduling, page faults, and the bytes that it read and wrote. What the kernel shows to the owner only can be absent.

@@ -48,7 +48,10 @@ void list_the_commits(const arguments &before, const arguments &given, record_wr
     arguments asked = before;
     // The settings of a user can add a signature and colours, or change the character set.
     asked.append_range(arguments{"log", "-z", format_of_a_commit, "--no-show-signature", "--no-patch",
-                                 "--no-color", "--encoding=UTF-8"});
+                                 "--no-color", "--encoding=UTF-8",
+                                 // log.excludeDecoration of the user would take names away.
+                                 "--decorate-refs=HEAD", "--decorate-refs=refs/heads/*", "--decorate-refs=refs/tags/*",
+                                 "--decorate-refs=refs/remotes/*", "--decorate-refs=refs/stash"});
     asked.append_range(given);
     running_original git{"git", asked};
     std::array<std::string, count_of_fields> fields;
@@ -129,7 +132,11 @@ std::size_t words_before_the_path(char kind)
 void list_the_changes(const arguments &before, const arguments &given, record_writer &output)
 {
     arguments asked = before;
-    asked.append_range(std::array<std::string_view, 3>{"status", "--porcelain=v2", "-z"});
+    // Without these, the settings of the user hide files, start a program, or add lines of another kind. And git
+    // would write its index anew, which stops a commit that runs at the same time.
+    asked.append_range(arguments{"--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "-z",
+                                 "--no-show-stash", "--ignore-submodules=none", "--find-renames",
+                                 "--untracked-files=normal"});
     asked.append_range(given);
     running_original git{"git", asked};
     for (std::string line; std::getline(git.output(), line, '\0');) {
@@ -147,6 +154,10 @@ void list_the_changes(const arguments &before, const arguments &given, record_wr
         if (kind == '?' || kind == '!') {
             made.staged = change_of_a_file::unchanged;
             made.unstaged = kind == '?' ? change_of_a_file::untracked : change_of_a_file::ignored;
+        } else if (kind == 'u') {
+            // The letters say what each side of the merge did: `AA` is no file that somebody added.
+            made.staged = change_of_a_file::unmerged;
+            made.unstaged = change_of_a_file::unmerged;
         } else {
             made.staged = word_for(line.at(2));
             made.unstaged = word_for(line.at(3));

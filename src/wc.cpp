@@ -50,5 +50,6 @@ void count(const arguments &given, record_writer &output)
 
 int typed::tools::wc(const call &from)
 {
-    return run(!from.given.empty() ? role::source : role::filter, from, count);
+    const bool names_files = !from.given.empty() && !has_an_option_of_the_original(from.given, {});
+    return run(names_files ? role::source : role::filter, from, count);
 }

@@ -81,6 +81,25 @@ static_assert(std::ranges::is_sorted(every_kind, {}, &kind::tag), "the lines sta
     return std::bit_cast<std::size_t>(std::ranges::distance(every_kind.begin(), found));
 }
 
+[[nodiscard]] constexpr bool stands_before(const head_of_a_format &left, std::span<const char, size_of_a_head> right) noexcept
+{
+    return std::ranges::lexicographical_compare(left, right, [](char one, char other) {
+        return std::bit_cast<std::uint8_t>(one) < std::bit_cast<std::uint8_t>(other);
+    });
+}
+
+/// Says whether the number is one of these tools, also of a version that this program does not know.
+[[nodiscard]] constexpr bool has_a_number_of_these_tools(std::span<const char> item) noexcept
+{
+    constexpr std::uint64_t one_before = 99999;
+    constexpr std::uint64_t last = 109999;
+    if (item.size() < size_of_a_head)
+        return false;
+    const auto head = item.first<size_of_a_head>();
+    return stands_before(head_with_the_tag<one_before>, head) &&
+           !stands_before(head_with_the_tag<last>, head);
+}
+
 /// The line of the list whose tag stands before the item, or nothing.
 [[nodiscard]] constexpr std::optional<std::size_t> place_of_the_kind(std::span<const char> item) noexcept
 {
@@ -89,9 +108,7 @@ static_assert(std::ranges::is_sorted(every_kind, {}, &kind::tag), "the lines sta
     const auto starts_with = [item](const head_of_a_format &head) { return std::ranges::starts_with(item, head); };
     // All the tags have the same first bytes, and the bytes of a number have the order of the numbers.
     const auto found = std::ranges::partition_point(every_head, [item](const head_of_a_format &head) {
-        return std::ranges::lexicographical_compare(head, item.first<size_of_a_head>(), [](char left, char right) {
-            return std::bit_cast<std::uint8_t>(left) < std::bit_cast<std::uint8_t>(right);
-        });
+        return stands_before(head, item.first<size_of_a_head>());
     });
     if (found == every_head.end() || !starts_with(*found))
         return std::nullopt;

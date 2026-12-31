@@ -24,7 +24,7 @@ void ask_for_the_load(const arguments &given, record_writer &output)
                                       .load_1_minute = number_at(load, 0),
                                       .load_5_minutes = number_at(load, 1),
                                       .load_15_minutes = number_at(load, 2),
-                                      .logins = every_login().size()});
+                                      .logins = fixed(every_login().transform([](const std::vector<login> &all) { return std::uint64_t{all.size()}; }))});
 }
 
 } // namespace

@@ -100,7 +100,7 @@ is "wc of a file" "$(/usr/bin/wc "$work/text" | awk '{print $1, $2, $3}')" "$("$
 is "stat" "$(/usr/bin/stat -c '%i %s' "$work/text")" "$("$bin/stat" "$work/text" | "$bin/show" inode size | cells)"
 "$bin/stat" "$work/text" /not/there "$work/cut" >"$work/two" 2>"$work/err"; is "stat: one file is missing: the exit code" 2 $?; cat "$work/err"
 is "stat: one file is missing: the others come" 2 "$("$bin/wc" <"$work/two" | "$bin/show" records | cells)"
-"$bin/who" >"$work/who"; is "who ends well" 0 $?
+"$bin/who" >"$work/who" 2>/dev/null; is "who ends well where there is a list, and with an error where there is none" "$(test -e /run/utmp && echo 0 || echo 2)" $?
 
 "$bin/ls" "$work/d" | "$bin/sort" size | cat >"$work/sorted"
 is "head and tail make the whole" "$("$bin/show" --raw <"$work/sorted")" "$({ "$bin/head" -n 3 <"$work/sorted"; "$bin/tail" -n 4 <"$work/sorted"; } | "$bin/show" --raw)"
@@ -794,6 +794,16 @@ refuses "the program with no tool" "$bin/$program"
 refuses "the program with an unknown tool" "$bin/$program" nothing
 ln -s "$bin/$program" "$work/other"; refuses "a link with an unknown name" "$work/other"
 
+# Mistakes that a stream of records brings and a text does not have
+for each in 'wc -l' 'sort -u' 'sort -k 2' 'shuf -n 1' 'head -c 5' 'tail -c 5' 'uniq -c' 'cut -c 1' 'tac -b' 'wc -l -'; do
+	"$bin/ls" "$work/d" | env -u TYPED_PIPE "$bin/"$each >"$work/o" 2>"$work/e"; is "records and an option for a text: $each" "2 0" "$? $(grep -c . "$work/o")"
+done
+is "an option that reads no input does not wait for it" "a 1 " "$(sleep 3 | (timeout 2 env -u TYPED_PIPE "$bin/shuf" -e a; timeout 2 env -u TYPED_PIPE "$bin/sort" --version | grep -c ^sort) | tr '\n' ' ')"
+is "wc -l of a text that starts as EDN" 2 "$(printf '55799(1)\n2\n' | env -u TYPED_PIPE "$bin/wc" -l)"
+printf '\331\331\367\332\000\001\206\237\201\001\332\000\001\255\260\201\001' >"$work/others"; is "a tag of somebody else with an array" 2 "$("$bin/head" <"$work/others" | "$bin/wc" | "$bin/show" records | cells)"
+printf '\331\331\367\332\000\001\207\273\201\001' >"$work/newer"; fault "a record of a version that nobody knows" "$bin/head" <"$work/newer"
+fault "uniq by a field that no record has" "$bin/uniq" typo <"$work/schema"
+
 # The Tab key. The first line names the links to the program, and the line of the shell comes behind it.
 tab() { shell=$1; printf '%s\n%s' "ls ps df sort where cut tuql show wc" "$2" | env -u TYPED_PIPE "$bin/$program" complete "$shell" | cut -f1 | tr '\n' ' '; }
 in_the_shell() { tab "$1" "$2" >/dev/null; printf '%s\n%s' "ls sort" "$2" | env -u TYPED_PIPE "$bin/$program" complete "$1" >/dev/null; echo $?; }
@@ -815,6 +825,7 @@ is "ls with the option of its usual alias" "$("$bin/ls" "$work/d" | "$bin/show" 
 is "a field that is a word of SQL" 7 "$("$bin/ls" "$work/d" | "$bin/where" group ne nobody and size ge 0 | "$bin/show" name | cells | wc -l)"
 is "group by without quotes" "$(id -gn)" "$("$bin/ls" "$work/d" | "$bin/tuql" select group group by group | "$bin/show" group | cells)"
 python3 "$source_of_the_tests/completion.py" "$bin" "$work/d" || failed=1
+python3 "$source_of_the_tests/pitfalls.py" "$bin" || failed=1
 
 echo "the files stay in $work"
 exit $failed

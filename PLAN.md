@@ -101,6 +101,15 @@ Open:
 3. `tuql` keeps the input as one block of bytes with the place of each record. Then `where` and `tuql` have to be faster than `grep`, `awk` and `rg`
    (asked for by the owner on 2026-12-31).
 
+What the new form itself brings, tried on 2026-12-31, and not built:
+
+- For the owner: a file with the name of a field gives the work to the GNU tool. `ps | uniq user name` writes over the file `name`, where both exist.
+- For the owner: an absent field fits neither a condition nor its opposite, and nothing says how many records that were.
+- For the owner: a text that starts with `55799(` is taken as records without the switch, also where it is the name of a file in `ls | wc`.
+- For the owner: the switch goes on into the programs that an original starts, such as the hooks of git.
+- A word that a field never has, as in `state eq runing`, gives nothing and no error.
+- A text behind CBOR in one pipe, as in `(ls; echo 12345)`, is read as numbers. Several writers on one pipe mix large records.
+
 Known from the review of the code on 2026-12-31, and not built:
 
 - A path such as `$.size` goes through the notation as text for each record: 190 ms for 20602 files, and 7 ms for `size`.

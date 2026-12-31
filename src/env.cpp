@@ -16,9 +16,11 @@ void list_the_variables(const arguments &given, record_writer &output)
         const std::string_view all{each};
         const std::size_t name = std::ranges::min(all.find('='), all.size());
         const std::string_view held = all.substr(std::ranges::min(name + 1, all.size()));
-        output.write_record(
-            records::variable{bytes_of(each).first(name),
-                              guarded(secrets.variable(all.substr(0, name), held), !given.empty())});
+        // An entry with no `=` is no variable with an empty value.
+        std::optional<guarded_text> value;
+        if (all.contains('='))
+            value = guarded(secrets.variable(all.substr(0, name), held), !given.empty());
+        output.write_record(records::variable{bytes_of(each).first(name), std::move(value)});
     }
 }
 

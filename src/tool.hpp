@@ -229,6 +229,42 @@ inline bool could_be_for_records(const arguments &given, std::string_view known_
            });
 }
 
+/// Says whether the original takes its input from the pipe with these arguments. With a file, with an option that asks
+/// for something else, and in every case of doubt it does not, and then nobody may wait for the input.
+inline bool the_original_reads_the_input(const call &from)
+{
+    constexpr auto other_sources = std::to_array<std::string_view>({"--files", "--ec", "--in"});
+    bool can_be_a_value = false;
+    for (const std::string_view each : from.given) {
+        const bool is_an_option = each.starts_with('-') && each != "-";
+        const bool is_a_long_one = each.starts_with("--");
+        if (!is_an_option && each != "-" && !can_be_a_value)
+            return false;
+        if (each == "--help" || each == "--version")
+            return false;
+        if (is_a_long_one && std::ranges::any_of(other_sources, [each](std::string_view name) { return each.starts_with(name); }))
+            return false;
+        // With one of these two, shuf reads nothing.
+        if (from.name == "shuf" && is_an_option && !is_a_long_one && each.find_first_of("ei") != std::string_view::npos)
+            return false;
+        std::error_code ignored;
+        if (!is_an_option && each != "-" && std::filesystem::exists(each, ignored))
+            return false;
+        can_be_a_value = is_an_option;
+    }
+    return true;
+}
+
+/// Records are no text: `wc -l` would count the bytes 0x0a inside of numbers and say nothing.
+inline void refuse_records_for_the_original(const call &from)
+{
+    if (input_is_a_terminal() || !the_original_reads_the_input(from))
+        return;
+    if (says_that_it_is_cbor(start_of_the_input(size_of_the_longest_tag, can_become_a_tag)))
+        throw std::invalid_argument{
+            std::format("the input holds records, and {} has these options for a text only", from.name)};
+}
+
 inline bool the_original_works(role part, const call &from, std::string_view known_option)
 {
     const arguments &given = from.given;
@@ -242,7 +278,7 @@ inline bool the_original_works(role part, const call &from, std::string_view kno
         if (has_an_option_of_the_original(given, known_option) || (!is_on && input_is_a_terminal()))
             return true;
         return !is_on && !(could_be_for_records(given, known_option) &&
-                           says_that_it_is_typed(start_of_the_input(size_of_the_longest_tag)));
+                           says_that_it_is_typed(start_of_the_input(size_of_the_longest_tag, can_become_a_tag)));
     case role::of_its_own:
     case role::display:
         return false;
@@ -256,8 +292,12 @@ template <class Work>
 int run_and_report(role part, const call &from, const Work &work, std::string_view known_option)
 {
     try {
-        if (the_original_works(part, from, known_option))
+        let_the_pipes_wait();
+        if (the_original_works(part, from, known_option)) {
+            if (part == role::filter && has_an_option_of_the_original(from.given, known_option))
+                refuse_records_for_the_original(from);
             become_the_original(from.name, from.for_the_original);
+        }
         std::ios::sync_with_stdio(false);
         // std::cin stays tied to std::cout, so the output leaves whenever a tool waits for more of its input.
         // A tool needs no flush of its own for that.

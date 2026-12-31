@@ -3,10 +3,12 @@
 #define TYPED_PROC_HPP
 
 #include "amounts.hpp"
+#include "platform.hpp"
 #include "record.hpp"
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <sstream>
 
 namespace typed
@@ -72,6 +74,50 @@ namespace typed
     return number_behind(text, name).transform([](std::uint64_t units) {
         return product_of(units, bytes_in_a_unit);
     });
+}
+
+/// Where the first thread of a process has ended and others go on, only their folders still have its files.
+[[nodiscard]] inline std::filesystem::path folder_with_the_files(const std::filesystem::path &process)
+{
+    const auto has_ended = [](const std::filesystem::path &task) {
+        const std::string status = text_in(task / "status").value_or("");
+        const std::vector<std::string_view> state = words_of(line_of(status, "State:").value_or(""));
+        return state.empty() || state.front() == "Z" || state.front() == "X";
+    };
+    if (!has_ended(process))
+        return process;
+    std::error_code is_gone;
+    for (std::filesystem::directory_iterator each{process / "task", is_gone}, end; each != end; each.increment(is_gone))
+        if (!has_ended(each->path()))
+            return each->path();
+    return process;
+}
+
+struct target_of_a_process {
+    std::filesystem::path path;
+    /// Nothing for what never had a name, such as a socket, and where nobody can say it.
+    std::optional<bool> deleted;
+};
+
+/// Nothing where the process has ended or belongs to another user. The kernel puts ` (deleted)` behind the name of a
+/// file that has none any more, and a file can have a name that ends so.
+[[nodiscard]] inline std::optional<target_of_a_process> target_in(const std::filesystem::path &process,
+                                                                  const std::filesystem::path &link)
+{
+    constexpr std::string_view ending = " (deleted)";
+    std::error_code is_hidden;
+    std::string target = std::filesystem::read_symlink(link, is_hidden).string();
+    if (is_hidden)
+        return std::nullopt;
+    if (!target.starts_with('/'))
+        return target_of_a_process{std::move(target), std::nullopt};
+    if (!target.ends_with(ending))
+        return target_of_a_process{std::move(target), false};
+    // The name is one of the process, which can have another root.
+    const std::optional<bool> has_it = still_has_the_name(link, (process / "root").string() + target);
+    if (has_it == false)
+        target.resize(target.size() - ending.size());
+    return target_of_a_process{std::move(target), has_it.transform(std::logical_not{})};
 }
 
 } // namespace typed

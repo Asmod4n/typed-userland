@@ -258,6 +258,9 @@ struct mount {
     bytes source;
     bytes target;
     std::string_view type;
+    std::uint64_t device;
+    /// Another mount lies on it, so nobody can reach it, and it has no sizes. Absent where the kernel does not say it.
+    fixed_optional<bool> covered;
     fixed_optional<std::uint64_t> size;
     fixed_optional<std::uint64_t> used;
     fixed_optional<std::uint64_t> available;
@@ -282,6 +285,8 @@ struct process {
     bytes name;
     std::vector<guarded_text> arguments;
     std::optional<owned_bytes> executable;
+    /// The file has no name any more. The kernel says it in the text of the name, and a real name can look the same.
+    fixed_optional<bool> executable_deleted;
     state_of_a_process state;
     std::optional<std::string> user;
     fixed_optional<std::uint32_t> user_id;
@@ -363,7 +368,8 @@ struct system {
 /// env and printenv
 struct variable {
     bytes name;
-    guarded_text value;
+    /// Absent where the entry has no `=`.
+    std::optional<guarded_text> value;
 };
 
 /// wc
@@ -414,7 +420,8 @@ struct load {
     double load_1_minute;
     double load_5_minutes;
     double load_15_minutes;
-    std::uint64_t logins;
+    /// Absent where the system keeps no list of them.
+    fixed_optional<std::uint64_t> logins;
 };
 
 /// sha256sum and its relatives
@@ -464,8 +471,8 @@ struct socket {
     std::uint64_t receive_queue;
     std::uint64_t send_queue;
     std::optional<std::string_view> user;
-    std::uint32_t user_id;
-    std::uint64_t inode;
+    fixed_optional<std::uint32_t> user_id;
+    fixed_optional<std::uint64_t> inode;
     std::vector<owner_of_a_socket> processes;
 };
 
@@ -546,6 +553,8 @@ struct open_file {
     fixed_optional<bool> writes;
     /// The path, or what the kernel says for a file with no path, such as `socket:[1234]`.
     bytes target;
+    /// Absent for what never had a name, and where nobody can say it.
+    fixed_optional<bool> deleted;
 };
 
 /// What the list of the secrets has for one program: data/secrets.edn.
@@ -563,26 +572,26 @@ struct rules_of_a_program {
 CBOR_DEFINE_TYPE(typed::records::error, 100102);
 CBOR_DEFINE_TYPE(typed::records::file, 100202);
 CBOR_DEFINE_TYPE(typed::records::usage, 100302);
-CBOR_DEFINE_TYPE(typed::records::mount, 100402);
-CBOR_DEFINE_TYPE(typed::records::process, 100503);
+CBOR_DEFINE_TYPE(typed::records::mount, 100403);
+CBOR_DEFINE_TYPE(typed::records::process, 100504);
 CBOR_DEFINE_TYPE(typed::records::membership, 100602);
 CBOR_DEFINE_TYPE(typed::records::login, 100702);
 CBOR_DEFINE_TYPE(typed::records::system, 100802);
-CBOR_DEFINE_TYPE(typed::records::variable, 100903);
+CBOR_DEFINE_TYPE(typed::records::variable, 100904);
 CBOR_DEFINE_TYPE(typed::records::count_of_records, 101002);
 CBOR_DEFINE_TYPE(typed::records::count_of_a_file, 101102);
 CBOR_DEFINE_TYPE(typed::records::time, 101202);
 CBOR_DEFINE_TYPE(typed::records::memory, 101302);
-CBOR_DEFINE_TYPE(typed::records::load, 101402);
+CBOR_DEFINE_TYPE(typed::records::load, 101403);
 CBOR_DEFINE_TYPE(typed::records::digest, 101503);
 CBOR_DEFINE_TYPE(typed::records::commit, 101602);
 CBOR_DEFINE_TYPE(typed::records::change, 101702);
-CBOR_DEFINE_TYPE(typed::records::socket, 101802);
+CBOR_DEFINE_TYPE(typed::records::socket, 101803);
 CBOR_DEFINE_TYPE(typed::records::activity, 103502);
 CBOR_DEFINE_TYPE(typed::records::kernel_module, 103602);
 CBOR_DEFINE_TYPE(typed::records::pci_device, 103702);
 CBOR_DEFINE_TYPE(typed::records::usb_device, 103802);
-CBOR_DEFINE_TYPE(typed::records::open_file, 103902);
+CBOR_DEFINE_TYPE(typed::records::open_file, 103903);
 CBOR_DEFINE_TYPE(typed::records::line_of_a_text, 104003);
 CBOR_DEFINE_TYPE(typed::records::rules_of_a_program, 104501);
 // Parts of a record, and the record with free fields.

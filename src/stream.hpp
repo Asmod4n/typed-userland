@@ -71,6 +71,13 @@ inline constexpr std::size_t size_of_the_longest_tag = head_of_self_described_ed
     return says_that_it_is_cbor(start) || start.starts_with(head_of_self_described_edn);
 }
 
+/// The first piece that arrives can end inside the tag.
+[[nodiscard]] constexpr bool can_become_a_tag(std::string_view start) noexcept
+{
+    const auto is_a_part_of = [start](std::string_view tag) { return start.size() < tag.size() && tag.starts_with(start); };
+    return is_a_part_of(head_of_self_described_cbor) || is_a_part_of(head_of_self_described_edn);
+}
+
 enum class format : std::uint8_t { cbor, edn };
 
 /// What the tag at the start of the standard input says. The first command of a pipeline chooses the format, and
@@ -176,6 +183,10 @@ class item_reader
                         continue;
                     if (is_of_the_tools(record))
                         return whole.subspan(start);
+                    // Nobody but the version that wrote it knows the names of its fields, so no condition fits it.
+                    if (has_a_number_of_these_tools(record) && has_an_array_behind_its_tag(record))
+                        throw std::runtime_error{std::format("the input holds a record of a version that this program "
+                                                             "does not know, see byte {}", dropped_ + used_ - item.offset + start)};
                     foreign_.clear();
                     foreign::take(without_the_tag(whole), foreign_);
                     return foreign_;

@@ -19,9 +19,15 @@ void drop_the_repeated(const arguments &given, record_writer &output)
 {
     take_no_options(given);
     const std::vector<field_name> names(given.begin(), given.end());
+    std::vector<const field_name *> not_found(std::from_range, names | std::views::transform([](const field_name &name) {
+                                                                   return &name;
+                                                               }));
+    bool a_record_came = false;
     std::vector<char> last;
     item_reader input{std::cin};
     while (const std::optional<std::span<const char>> item = input.next()) {
+        a_record_came = true;
+        std::erase_if(not_found, [&](const field_name *name) { return name->find_in(*item).has_value(); });
         const bool is_repeated =
             !last.empty() &&
             (names.empty() ? std::ranges::equal(last, *item)
@@ -33,6 +39,8 @@ void drop_the_repeated(const arguments &given, record_writer &output)
         output.write(*item);
         last.assign_range(*item);
     }
+    if (a_record_came && !not_found.empty())
+        not_found.front()->throw_that_no_record_has_it();
 }
 
 } // namespace

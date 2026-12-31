@@ -158,19 +158,39 @@ class process_reader
     explicit process_reader(bool shows_secrets) : shows_secrets_{shows_secrets} {}
 
     /// Writes nothing where the process has ended.
-    void write(const std::filesystem::path &folder, record_writer &output)
+    void write(const std::filesystem::path &process, record_writer &output)
+    {
+        const held_folder held{process};
+        // One that ends while this program reads has a part of its files. The second look has a zombie, or nothing.
+        if (held.is_there() && !could_write(process, held.path(), output))
+            static_cast<void>(could_write(process, held.path(), output));
+    }
+
+  private:
+    /// False where the process became a zombie in between.
+    bool could_write(const std::filesystem::path &process, const std::filesystem::path &folder, record_writer &output)
     {
         const std::optional<stat_of_a_task> stat = stat_in(folder);
         const std::optional<std::string> status = text_in(folder / "status");
         if (!stat || !status)
-            return;
+            return true;
         const std::vector<std::string_view> words = stat->words();
-        const std::int64_t id = number_in(folder.filename().string());
+        const std::int64_t id = number_in(process.filename().string());
         const std::int64_t ticks = ticks_in(words);
-        const std::string arguments = text_in(folder / "cmdline").value_or("");
+        const std::string_view state = words.at(std::to_underlying(place::state));
+        constexpr std::string_view of_a_zombie = "Z";
+        const std::filesystem::path files = state == of_a_zombie ? folder_with_the_files(folder) : folder;
+        const std::string arguments = text_in(files / "cmdline").value_or("");
+        const std::optional<target_of_a_process> executable = target_in(folder, files / "exe");
         const ids users = ids_in(*status, "Uid:");
         const ids groups = ids_in(*status, "Gid:");
         const std::string io = text_in(folder / "io").value_or("");
+        const std::vector<records::thread> threads = threads_in(folder, id, *stat);
+        if (state != of_a_zombie) {
+            const std::optional<stat_of_a_task> now = stat_in(folder);
+            if (!now || now->words().at(std::to_underlying(place::state)) == of_a_zombie)
+                return !now;
+        }
         const auto seconds_at = [&](place at) { return seconds_of(number_at(words, at)); };
         const std::int64_t terminal_group = number_at(words, place::terminal_process_group);
         output.write_record(records::process{
@@ -178,8 +198,11 @@ class process_reader
             .parent = number_at(words, place::parent),
             .name = stat->name(),
             .arguments = arguments_in(arguments),
-            .executable = executable_of(folder),
-            .state = word_for_the_state(words.at(std::to_underlying(place::state))),
+            .executable = executable.transform([](const target_of_a_process &each) {
+                return owned_bytes(std::from_range, bytes_of(each.path.native()));
+            }),
+            .executable_deleted = fixed(executable.and_then(&target_of_a_process::deleted)),
+            .state = word_for_the_state(state),
             .user = name_in(users_, users.effective),
             .user_id = fixed(users.effective),
             .real_user = name_in(users_, users.real),
@@ -194,7 +217,7 @@ class process_reader
             .session = number_at(words, place::session),
             .process_group = number_at(words, place::process_group),
             .threads = number_at(words, place::threads),
-            .thread_list = threads_in(folder, id, *stat),
+            .thread_list = threads,
             .priority = number_at(words, place::priority),
             .nice = number_at(words, place::nice),
             .scheduling = word_for_the_scheduling(number_at(words, place::scheduling)),
@@ -227,8 +250,10 @@ class process_reader
             .read_from_devices = fixed(number_behind(io, "read_bytes:")),
             .written_to_devices = fixed(number_behind(io, "write_bytes:")),
         });
+        return true;
     }
 
+  public:
     /// Every record from here on says what the process took since this look.
     void look_first()
     {
@@ -314,16 +339,6 @@ class process_reader
     {
         const std::optional<std::uint64_t> limit = number_from<std::uint64_t>(word);
         return limit == greatest ? std::nullopt : limit;
-    }
-
-    /// The kernel shows it to the owner and to root only, and its own threads have none.
-    static std::optional<owned_bytes> executable_of(const std::filesystem::path &folder)
-    {
-        std::error_code is_hidden;
-        const std::filesystem::path target = std::filesystem::read_symlink(folder / "exe", is_hidden);
-        return is_hidden
-                   ? std::nullopt
-                   : std::optional<owned_bytes>{std::in_place, std::from_range, bytes_of(target.native())};
     }
 
     /// Each argument ends with a zero. A process that wrote over its arguments can leave the last one off.

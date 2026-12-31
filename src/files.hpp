@@ -42,13 +42,17 @@ class unread_files
   public:
     void add(std::string_view tool, const std::filesystem::path &file, const std::error_code &why)
     {
-        write_fault({.error = why.message(), .tool = tool, .path = bytes_of(file.native())});
+        add(tool, file, why.message());
+    }
+    void add(std::string_view tool, const std::filesystem::path &file, const std::string &why)
+    {
+        write_fault({.error = why, .tool = tool, .path = bytes_of(file.native())});
         ++count_;
     }
     void finish() const
     {
         if (count_ != 0)
-            throw std::runtime_error{std::format("{} could not be read", count_)};
+            throw std::runtime_error{std::format("{} could not be read whole", count_)};
     }
 
   private:
@@ -63,9 +67,20 @@ class file_writer
     void write(const std::filesystem::path &file)
     {
         try {
-            const file_status status = status_of(file);
+            write(file, status_of(file), [&file] { return std::filesystem::read_symlink(file); });
+        } catch (const std::system_error &error) {
+            // A file can end between the list and this question.
+            unread_.add(tool_, file, error.code());
+        }
+    }
+
+    /// `read_the_link` gives the target where the file is a link.
+    template <class ReadTheLink>
+    void write(const std::filesystem::path &file, const file_status &status, const ReadTheLink &read_the_link)
+    {
+        try {
             const std::filesystem::path target =
-                status.type == "link" ? std::filesystem::read_symlink(file) : std::filesystem::path{};
+                status.type == "link" ? read_the_link() : std::filesystem::path{};
             const std::filesystem::path name = file.has_filename() ? file.filename() : file;
             output_.write_record(records::file{
                 .path = bytes_of(file.native()),
@@ -88,8 +103,9 @@ class file_writer
                 .created = fixed(status.created),
                 .target = target.empty() ? std::nullopt : std::optional<bytes>{bytes_of(target.native())},
             });
+            if (status.has_a_time_that_does_not_fit)
+                unread_.add(tool_, file, "a time of this file lies outside of the years 1678 to 2261");
         } catch (const std::system_error &error) {
-            // A file can end between the list and this question.
             unread_.add(tool_, file, error.code());
         }
     }
@@ -131,42 +147,79 @@ template <class Work> void for_each_file(std::string_view tool, const arguments 
     unread.finish();
 }
 
-/// Calls `entry` for the root and for each file below it, and `end_of_a_folder` behind the last file of each
-/// folder. It follows no link. `failed` gets each folder that cannot be read.
+/// Calls `entry(path, status, read_the_link)` for the root and for each file below it, and `end_of_a_folder(path)`
+/// behind the last file of each folder. It follows no link. `entry` says whether the walk goes into the folder.
+/// `failed(path, why)` gets each file and folder that cannot be read.
+///
+/// Each question goes to the open folder and never to a whole path. So nobody can put a link in the way between two
+/// questions, and a path can be longer than the kernel takes.
 template <class Entry, class End, class Failed>
 void walk(const std::filesystem::path &root, const Entry &entry, const End &end_of_a_folder,
           const Failed &failed)
 {
-    struct open_folder {
+    /// Every process may have more open files than this.
+    constexpr std::size_t most_open_folders = 32;
+    struct step {
         std::filesystem::path path;
-        std::filesystem::directory_iterator next;
+        open_folder folder;
     };
-    std::vector<open_folder> open;
-    const auto enter = [&](const std::filesystem::path &file, std::filesystem::file_type type) {
-        entry(file);
-        if (type != std::filesystem::file_type::directory)
-            return;
+    std::vector<step> steps;
+    const auto may_be_no_folder = [](const std::error_code &why) {
+        return why == std::errc::not_a_directory || why == std::errc::too_many_symbolic_link_levels;
+    };
+    // The folder is open before anybody asks for its status, so the record and the files below are of the same one.
+    const auto enter = [&](std::filesystem::path path, const auto &open, const auto &status, const auto &target,
+                           bool can_be_a_folder) {
+        std::optional<open_folder> folder;
         std::error_code why;
-        std::filesystem::directory_iterator first{file, why};
-        if (why)
-            failed(file, why);
-        open.push_back({file, why ? std::filesystem::directory_iterator{} : std::move(first)});
+        if (can_be_a_folder) {
+            try {
+                folder.emplace(open());
+            } catch (const std::system_error &error) {
+                why = error.code();
+            }
+        }
+        file_status found{};
+        try {
+            found = folder ? folder->status() : status();
+        } catch (const std::system_error &error) {
+            return failed(path, error.code());
+        }
+        const bool goes_on = entry(path, found, target);
+        if (found.type != "folder" || !goes_on)
+            return;
+        if (folder) {
+            if (steps.size() >= most_open_folders)
+                (steps.end() - most_open_folders)->folder.close_for_now();
+            steps.push_back({std::move(path), std::move(*folder)});
+            return;
+        }
+        failed(path, may_be_no_folder(why) ? std::make_error_code(std::errc::no_such_file_or_directory) : why);
+        end_of_a_folder(path);
     };
-    enter(root, std::filesystem::symlink_status(root).type());
-    while (!open.empty()) {
-        open_folder &folder = open.back();
-        if (folder.next == std::filesystem::directory_iterator{}) {
-            end_of_a_folder(folder.path);
-            open.pop_back();
+    enter(
+        root, [&] { return open_folder{root}; }, [&] { return status_of(root); },
+        [&] { return std::filesystem::read_symlink(root); }, true);
+    while (!steps.empty()) {
+        step &here = steps.back();
+        std::optional<open_folder::entry> next;
+        try {
+            next = here.folder.next();
+        } catch (const std::system_error &error) {
+            failed(here.path, error.code());
+        }
+        if (!next) {
+            end_of_a_folder(here.path);
+            if (steps.size() > 1)
+                (steps.end() - 2)->folder.open_again_above(here.folder);
+            steps.pop_back();
             continue;
         }
-        const std::filesystem::directory_entry found = *folder.next;
-        std::error_code why;
-        folder.next.increment(why);
-        if (why)
-            failed(folder.path, why);
-        const std::filesystem::file_type type = found.symlink_status(why).type();
-        enter(found.path(), type);
+        const open_folder &above = here.folder;
+        const std::string &name = next->name;
+        enter(
+            here.path / name, [&] { return open_folder{above, name}; }, [&] { return above.status_of(name); },
+            [&] { return above.target_of(name); }, next->is_a_folder || !next->has_a_known_type);
     }
 }
 

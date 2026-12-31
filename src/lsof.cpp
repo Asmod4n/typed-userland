@@ -15,8 +15,13 @@ class file_lister
     explicit file_lister(record_writer &output) : output_{output} {}
 
     /// Writes nothing where the process has ended or belongs to another user.
-    void write(const std::filesystem::path &folder, std::int64_t id)
+    void write(const std::filesystem::path &process, std::int64_t id)
     {
+        const held_folder held{process};
+        if (!held.is_there())
+            return;
+        const std::filesystem::path folder = held.path();
+        const std::filesystem::path files = folder_with_the_files(folder);
         std::string name = text_in(folder / "comm").value_or("");
         if (name.ends_with('\n'))
             name.pop_back();
@@ -32,15 +37,16 @@ class file_lister
                                                  .descriptor = {},
                                                  .reads = {},
                                                  .writes = {},
-                                                 .target = {}};
+                                                 .target = {},
+                                                 .deleted = {}};
         for (const auto &[file, use] : {std::pair{"cwd", use_of_a_file::working_folder}, std::pair{"root", use_of_a_file::root_folder},
                                         std::pair{"exe", use_of_a_file::executable}}) {
             records::open_file made = of_this_process;
             made.use = use;
-            write_the_target(folder / file, made);
+            write_the_target(folder, files / file, made);
         }
         std::error_code is_hidden;
-        for (std::filesystem::directory_iterator each{folder / "fd", is_hidden}, end; each != end;
+        for (std::filesystem::directory_iterator each{files / "fd", is_hidden}, end; each != end;
              each.increment(is_hidden)) {
             records::open_file made = of_this_process;
             made.use = use_of_a_file::descriptor;
@@ -55,18 +61,19 @@ class file_lister
             };
             made.reads = {true, has(std::filesystem::perms::owner_read)};
             made.writes = {true, has(std::filesystem::perms::owner_write)};
-            write_the_target(each->path(), made);
+            write_the_target(folder, each->path(), made);
         }
     }
 
   private:
-    void write_the_target(const std::filesystem::path &link, records::open_file &made)
+    void write_the_target(const std::filesystem::path &process, const std::filesystem::path &link,
+                          records::open_file &made)
     {
-        std::error_code is_hidden;
-        const std::filesystem::path target = std::filesystem::read_symlink(link, is_hidden);
-        if (is_hidden)
+        const std::optional<target_of_a_process> target = target_in(process, link);
+        if (!target)
             return;
-        made.target = bytes_of(target.native());
+        made.target = bytes_of(target->path.native());
+        made.deleted = fixed(target->deleted);
         output_.write_record(made);
     }
 
