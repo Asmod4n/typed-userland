@@ -41,14 +41,19 @@ over the SQL, the library reads the value, and SQLite gets a parameter in its pl
 - Asked for by the owner on 2026-12-31: a source finds out by itself that a typed tool reads it, also in `<( )`, and with no service beside
   the shell. A trial asked `/proc` which process has the other end of the pipe: right in every one of 720 runs with bash, zsh and dash,
   1.0 to 1.9 ms more for each source. ksh makes its `|` of a pair of sockets, which this does not find. A `TYPED_PIPE=cbor` before one
-  command does not reach a source in `<( )`.
+  command does not reach a source in `<( )`. The review found wrong answers: bash passes the pipe of one `<( )` on to the next one, and in
+  `ps | { ls; cat; }` the reader changes. A program that wants text would get CBOR. Not built; the owner decides.
 - Asked for by the owner on 2026-12-31: for a join, an argument of the tool for `select` starts a source itself, with the named tag `run` in EDN,
   such as `p=run'ps'`. The command in it can have arguments. As everywhere, a tool gives all that is fast and safe by itself, and an argument asks for
-  more, such as `run'ps --secrets'`. The number of the tag is open.
+  more, such as `run'ps --secrets'`. The owner writes
+  `"p=run(ps)"`; every shell but fish needs the quotes, and fish runs the command itself without them. `run` starts this program itself, with no shell and only
+  its typed tools, never one in a `run`, and each table once. An option that the original takes over is an error: `git log --output=FILE`
+  writes a file. `run` comes from the arguments only, never from a record or from the SQL. A source that fails makes the whole call fail.
+  A sort or a join holds its rows in memory with a limit and writes no file. How an argument with a blank goes in is open.
 
 - Asked for by the owner on 2026-12-31: a tool for `select`, which chooses the fields at the start of a pipe, beside `where` and `show`. It only
   reads. There is no file of settings. `select` is a word of bash itself, and `query` is a command
-  of Nushell 0.118, so the name is open. `where` is a word of zsh and tcsh too: `ps | where ...` does not reach this program there. The first version needs no `order by`, because `sort` does it: a sort in SQLite compares after the record is gone,
+  of Nushell 0.118, so the owner chose `tql`. `where` is a word of zsh and tcsh too: `ps | where ...` does not reach this program there. The first version needs no `order by`, because `sort` does it: a sort in SQLite compares after the record is gone,
   and it can write files.
 
 - Asked for by the owner on 2026-12-31: a filter that passes the lines of a text that fit, and then takes typed values out of
