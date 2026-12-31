@@ -1,0 +1,280 @@
+// The records of a stream, one at a time: a CBOR sequence (RFC 8742), or a text that a person wrote, in the
+// diagnostic notation of CBOR (EDN) or in JSON.
+#ifndef TYPED_STREAM_HPP
+#define TYPED_STREAM_HPP
+
+#include <cbor/doc_end.hpp>
+#include <cbor/edn.hpp>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <istream>
+#include <memory_resource>
+#include <new>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <stdexcept>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace typed
+{
+
+inline constexpr std::size_t greatest_size_of_an_item = 1024UZ * 1024UZ;
+inline constexpr std::size_t greatest_size_of_a_text = 256UZ * 1024UZ * 1024UZ;
+inline constexpr std::size_t size_of_a_read = 64UZ * 1024UZ;
+
+/// Without the tag, the first item of CBOR has to be a map: its first byte is 0xa0 to 0xbf (RFC 8949, section
+/// 3.1), and no text in UTF-8 starts with such a byte. Behind it, and behind the tag, every item passes.
+[[nodiscard]] constexpr bool starts_a_record(char first) noexcept
+{
+    constexpr std::uint8_t first_map = 0xa0;
+    constexpr std::uint8_t last_map = 0xbf;
+    const auto byte = std::bit_cast<std::uint8_t>(first);
+    return byte >= first_map && byte <= last_map;
+}
+
+/// The head of tag 55799, which says that CBOR follows (RFC 8949, section 3.4.6). No text in UTF-8 holds it.
+inline constexpr std::string_view head_of_self_described_cbor = "\xd9\xd9\xf7";
+
+/// The tools write this where they have no record, because the tag needs an item: 55799(undefined).
+inline constexpr std::string_view no_records = "\xd9\xd9\xf7\xf7";
+
+/// Says that an input holds records of CBOR, from its first characters. Only the tag says it for certain: a
+/// text in an old character set can start with the byte of a map.
+[[nodiscard]] constexpr bool says_that_it_is_cbor(std::string_view start) noexcept
+{
+    return start.starts_with(head_of_self_described_cbor);
+}
+
+/// The same tag in the diagnostic notation. Without it, EDN looks like JSON and like any other text.
+inline constexpr std::string_view head_of_self_described_edn = "55799(";
+inline constexpr std::size_t size_of_the_longest_tag = head_of_self_described_edn.size();
+
+[[nodiscard]] constexpr bool says_that_it_is_typed(std::string_view start) noexcept
+{
+    return says_that_it_is_cbor(start) || start.starts_with(head_of_self_described_edn);
+}
+
+[[nodiscard]] inline std::vector<char> with_the_tag(std::span<const char> item)
+{
+    std::vector<char> made(std::from_range, head_of_self_described_cbor);
+    made.append_range(item);
+    return made;
+}
+
+/// The tag changes no meaning, so every tool sees the record without it.
+[[nodiscard]] constexpr std::span<const char> without_the_tag(std::span<const char> item) noexcept
+{
+    while (std::string_view{item}.starts_with(head_of_self_described_cbor))
+        item = item.subspan(head_of_self_described_cbor.size());
+    return item;
+}
+
+/// Memory from the heap with a limit for one block, so that an item of a text that never ends is an error.
+class memory_for_an_item final : public std::pmr::memory_resource
+{
+    void *do_allocate(std::size_t size, std::size_t alignment) override
+    {
+        if (size > 2 * greatest_size_of_an_item)
+            throw std::bad_alloc{};
+        return heap_->allocate(size, alignment);
+    }
+    void do_deallocate(void *place, std::size_t size, std::size_t alignment) override
+    {
+        heap_->deallocate(place, size, alignment);
+    }
+    [[nodiscard]] bool do_is_equal(const std::pmr::memory_resource &other) const noexcept override
+    {
+        return this == &other;
+    }
+
+    std::pmr::memory_resource *heap_ = std::pmr::new_delete_resource();
+};
+
+class item_reader
+{
+  public:
+    explicit item_reader(std::istream &source) : source_{source} {}
+
+    /// Gives the bytes of the next item, or nothing at the end of the input. The bytes are valid until the
+    /// next call. An item that has arrived complete is given at once and does not wait for the next one. Only
+    /// an array around the whole text is read up to its end first.
+    [[nodiscard]] std::optional<std::span<const char>> next()
+    {
+        if (!format_is_known_)
+            learn_the_format();
+        for (;;) {
+            const std::span<const char> rest = std::span<const char>{buffer_}.subspan(used_);
+            if (!rest.empty()) {
+                const cbor::decode_result item = cbor::doc_end(rest);
+                if (item) {
+                    const std::span<const char> whole = rest.first(item.offset);
+                    if (std::string_view{whole} == no_records) {
+                        used_ += item.offset;
+                        continue;
+                    }
+                    const std::span<const char> record = without_the_tag(whole);
+                    used_ += item.offset;
+                    return record;
+                }
+                if (item.ec != cbor::errc::unexpected_end)
+                    throw_for(item, "is not well-formed CBOR");
+                if (rest.size() >= greatest_size_of_an_item)
+                    throw_for(item, "holds an item larger than 1 MiB");
+            }
+            if (!(text_ ? more_items_of_the_text_come(*text_) : more_bytes_come())) {
+                if (rest.empty())
+                    return std::nullopt;
+                throw_for({rest.size(), cbor::errc::unexpected_end}, "ends inside an item");
+            }
+        }
+    }
+
+  private:
+    [[noreturn]] void throw_for(const cbor::decode_result &at, const char *what) const
+    {
+        throw std::runtime_error{std::format("the input {}, see byte {}: {}", what,
+                                             dropped_ + used_ + at.offset, make_error_code(at.ec).message())};
+    }
+    [[noreturn]] static void throw_for_the_text(cbor::errc code, std::size_t place)
+    {
+        throw std::runtime_error{std::format("the input is no EDN and no JSON, see byte {}: {}", place,
+                                             make_error_code(code).message())};
+    }
+
+    void learn_the_format()
+    {
+        std::size_t place = std::string_view::npos;
+        while (place == std::string_view::npos && more_bytes_come())
+            place = std::string_view{buffer_}.find_first_not_of(blank);
+        format_is_known_ = true;
+        if (place == std::string_view::npos) {
+            buffer_.clear();
+            return;
+        }
+        while (buffer_.size() < head_of_self_described_cbor.size() &&
+               head_of_self_described_cbor.starts_with(std::string_view{buffer_}) && more_bytes_come())
+            continue;
+        if (says_that_it_is_cbor(std::string_view{buffer_}) || starts_a_record(buffer_.front()))
+            return;
+        const std::string_view characters = std::string_view{buffer_}.substr(place);
+        if (characters.starts_with('[')) {
+            read_the_array_from(place);
+            return;
+        }
+        const std::vector<char> first_block = std::exchange(buffer_, {});
+        read_the_block(text_.emplace(&memory_), std::string_view{first_block});
+    }
+
+    /// The array around the whole text is taken off, so that each of its elements is a record.
+    void read_the_array_from(std::size_t first)
+    {
+        while (more_bytes_come())
+            if (buffer_.size() > greatest_size_of_a_text)
+                throw std::runtime_error{"the input is an array of text larger than 256 MiB"};
+        const std::string_view all{buffer_};
+        const std::string_view text = all.substr(first, all.find_last_not_of(blank) - first + 1);
+        const bool has_its_end = text.size() > 1 && text.ends_with(']');
+        std::vector<char> message;
+        const cbor::decode_result read =
+            cbor::parse_edn(message, has_its_end ? text.substr(1, text.size() - 2) : text);
+        if (!read)
+            throw_for_the_text(read.ec, first + (has_its_end ? 1U : 0U) + read.offset);
+        buffer_ = std::move(message);
+    }
+
+    /// Puts the items that a block makes whole into the buffer. A fault waits until they are read.
+    void read_the_block(cbor::edn_stream_parser &text, std::string_view block)
+    {
+        try {
+            const cbor::decode_result read = text.write(buffer_, block);
+            fault_of_the_text_ = read;
+        } catch (const std::bad_alloc &) {
+            throw std::runtime_error{"the input holds an item of text larger than 1 MiB"};
+        }
+    }
+
+    /// Waits for more of the text. It gives false at the end.
+    [[nodiscard]] bool more_items_of_the_text_come(cbor::edn_stream_parser &text)
+    {
+        if (!fault_of_the_text_)
+            throw_for_the_text(fault_of_the_text_.ec, fault_of_the_text_.offset);
+        drop_what_was_used();
+        if (const std::optional<std::string_view> block = next_block()) {
+            read_the_block(text, *block);
+            return true;
+        }
+        if (std::exchange(text_has_ended_, true))
+            return false;
+        const cbor::decode_result last = text.finish(buffer_);
+        fault_of_the_text_ = last;
+        return true;
+    }
+
+    /// Takes the bytes that the source has now, and waits only while it has none.
+    [[nodiscard]] std::optional<std::string_view> next_block()
+    {
+        if (source_.peek() == std::istream::traits_type::eof()) {
+            if (source_.bad())
+                throw std::runtime_error{"the input failed"};
+            return std::nullopt;
+        }
+        const std::streamsize count = source_.readsome(chunk_.data(), std::ssize(chunk_));
+        return std::string_view{chunk_ | std::views::take(count)};
+    }
+
+    void drop_what_was_used()
+    {
+        if (used_ == 0)
+            return;
+        const std::span<const char> rest = std::span<const char>{buffer_}.subspan(used_);
+        const std::size_t size_of_the_rest = rest.size();
+        std::ranges::copy(rest, buffer_.begin());
+        buffer_.resize(size_of_the_rest);
+        dropped_ += used_;
+        used_ = 0;
+    }
+
+    [[nodiscard]] bool more_bytes_come()
+    {
+        const std::optional<std::string_view> block = next_block();
+        if (!block)
+            return false;
+        drop_what_was_used();
+        buffer_.append_range(*block);
+        return true;
+    }
+
+    static constexpr std::string_view blank = " \t\r\n";
+
+    std::istream &source_;
+    std::vector<char> buffer_;
+    std::array<char, size_of_a_read> chunk_{};
+    memory_for_an_item memory_;
+    std::optional<cbor::edn_stream_parser> text_;
+    cbor::decode_result fault_of_the_text_{};
+    bool text_has_ended_ = false;
+    bool format_is_known_ = false;
+    std::size_t used_ = 0;
+    std::size_t dropped_ = 0;
+};
+
+/// Every item up to the end of the input, for a tool that needs all of them at once.
+[[nodiscard]] inline std::vector<std::vector<char>> all_items_of(item_reader &input)
+{
+    std::vector<std::vector<char>> items;
+    while (const std::optional<std::span<const char>> item = input.next())
+        items.emplace_back(std::from_range, *item);
+    return items;
+}
+
+} // namespace typed
+
+#endif

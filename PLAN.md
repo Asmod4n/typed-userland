@@ -1,0 +1,41 @@
+# The plan
+
+Rewrite the command line tools that a person needs all the time, so that they pass typed data and not text.
+
+- Tool to tool: CBOR, as a sequence of items (RFC 8742). The first item has tag 55799, so that the next tool sees that
+  CBOR comes. With no item, a tool sends `55799(undefined)`.
+- Tool to person, on a terminal and in a file: EDN, the diagnostic notation of CBOR.
+- Person to tool: CBOR, EDN and JSON.
+- Without the switch `TYPED_PIPE=cbor` and without the tag, each tool does what it always did: the original from
+  `/usr/bin` runs. Scripts keep working.
+- EDN starts with the same tag as text, `55799(`.
+- `grep` stays as it is, and no tool has a regular expression: `where` compares values.
+- A URL is shown as it is.
+- No module for a shell: `values` gives what every shell understands.
+- There is no negotiation of formats. Only the first tool of a pipe needs the switch.
+- A source gives every record and every field that is cheap to get. The receiver chooses, with `where`, `show` and `cut`.
+- A key and a value can be everything that CBOR has. Of a key that stands twice, the first counts.
+- One tag for each output format and version of it, and in it a map with the names of the fields. No schema goes over the wire. A
+  record of `cbor::schema`, with no names, was talked about and is a possible version 2: it is smaller, but `where` and `show`
+  need the names.
+- One program, `typed-userland`, holds all tools. Links give it their names, and `typed-userland ls` turns the switch on for one command.
+
+## What lightning-cbor does here
+
+All reading and writing of CBOR, EDN and JSON comes from lightning-cbor, branch `dev`. The last check ran with commit 6c1aeee. Nothing in that repository was changed.
+
+`cbor::data_item` holds an item of any kind, also a key. No code here names `cbor::detail`.
+
+## Open
+
+- The numbers of the formats (100000 to 109999) and of a secret (1397048146) are numbers for the trial. They are not registered at
+  IANA yet.
+- A short name for the program is open.
+- An option that only the original knows, such as `ls -l` or `ps aux`, gives text, also with the switch.
+- An exported switch breaks scripts that read the text of a plain `ls`. Set it before one command only.
+- `time` is not there: in a shell it is a word of the shell.
+- `systemctl` was not tested, because the test system runs no systemd.
+- The names `TYPED_PIPE`, `TYPED_TERM`, `TYPED_FILE` and `--secrets` are working names.
+- An idea: `where temperature as fahrenheit gt 70`, a field in another unit. Tag 44252 of IANA is a value with a unit.
+- An idea: `values` could be an option of `show`.
+- There is no license file yet.

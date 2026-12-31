@@ -1,0 +1,39 @@
+# The checks of the C++ Core Guidelines, the checks for common bugs and the static analyzer of clang.
+# test/clang_tidy.sh runs them. A check that is off contradicts a decision of this library, or its one finding is
+# proven to be no fault:
+# - macro-usage: CBOR_DEFINE_TYPE is a macro, because a description stands outside every namespace.
+# - macro-parentheses: the macros take types and names of members, and C++ allows no parentheses around them.
+# - invalid-enum-default-initialization: errc{} is the success, as std::errc{} is.
+# - missing-std-forward: at_path calls its function more than once, so it does not move it.
+# - avoid-const-or-ref-data-members: a sink and a guard point at the destination for one call only.
+# - avoid-c-arrays, explicit-constructor: a string literal is a template argument.
+# - easily-swappable-parameters: the types of the parameters of the public API are what the caller has.
+# - std-exception-baseclass: the one throw of a value that is no exception stands in a consteval function. It
+#   stops the compile, and the compiler prints the name of the fault.
+# - pro-type-reinterpret-cast: view_as in detail/bytes.hpp is the one place, between char, unsigned char and
+#   std::byte, which may stand for the bytes of any object. The guard of an edit refuses every other one in include/.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  cppcoreguidelines-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-invalid-enum-default-initialization,
+  -bugprone-macro-parentheses,
+  -bugprone-std-exception-baseclass,
+  -cppcoreguidelines-avoid-c-arrays,
+  -cppcoreguidelines-avoid-const-or-ref-data-members,
+  -cppcoreguidelines-explicit-constructor,
+  -cppcoreguidelines-macro-usage,
+  -cppcoreguidelines-missing-std-forward,
+  -cppcoreguidelines-pro-type-reinterpret-cast
+CheckOptions:
+  # std::variant::emplace reads the value that it just made, so its access cannot fail.
+  bugprone-exception-escape.IgnoredExceptions: 'std::bad_variant_access,bad_variant_access'
+  # A block of a typed array of a std::deque is written before it is read, and its first part only. A write of zeros
+  # over all of it is work for nothing. The memory sanitizer sees a read of a part with no value.
+  cppcoreguidelines-pro-type-member-init.IgnoreArrays: true
+  # A deleted copy leaves no move behind.
+  cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted: true
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(include/cbor|src)/'

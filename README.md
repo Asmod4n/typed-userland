@@ -1,0 +1,137 @@
+# typed-userland
+
+One program that wraps the command line tools that a person or an agent needs all the time, such as `ls`, `ps`, `df`, `ss`,
+`git log` and `sort`. The tools pass typed records through a pipe, not text: a size is a number, a time is a time, and a name with
+a space or the end of a line in it is one value.
+
+```
+typed-userland ps | where resident gt 100000000 | sort -r resident | show id name user resident
+typed-userland ss | where local_port eq 8080
+typed-userland git log -n 20 | where author eq Ann | show authored subject
+```
+
+- Scripts keep working: without a switch, every tool runs the original from `/usr/bin`.
+- Between tools goes CBOR (RFC 8949), as a sequence of items (RFC 8742). A person gets EDN, its diagnostic notation.
+- Each format has a tag of its own, so the reader knows from the first bytes what comes.
+- Passwords in arguments and in the environment do not come out by accident.
+
+It is written in C++23 and uses [lightning-cbor](https://github.com/Asmod4n/lightning-cbor), branch `dev`. The state of the work is in
+[HANDOVER.md](HANDOVER.md), and the decisions are in [PLAN.md](PLAN.md).
+
+## The formats
+
+CBOR goes from program to program. A person gets text.
+
+| Output | Format |
+|---|---|
+| a terminal | EDN, the diagnostic notation of CBOR, one record in each line |
+| a pipe | CBOR |
+| a file | EDN |
+
+The variables `TYPED_PIPE`, `TYPED_TERM` and `TYPED_FILE` change this: each holds `cbor` or `edn`, for the results and for the
+errors. A terminal takes EDN only. One of them is enough to turn the typed work on. An error is a record with the keys
+`error` and `tool`, and with `path` where a file has the fault.
+
+The tools read CBOR, EDN, and JSON as one array, as one object or as lines.
+
+A tool writes tag 55799 (self-described CBOR) before its first record in a pipe, so the next tool knows what comes. With
+no record it writes `55799(undefined)`, 4 bytes. EDN has the same tag as text: it starts with `55799(`. The tag can stand before each record that a tool reads.
+
+## The format of a record
+
+Every record that a tool makes stands behind a tag that names its format and the version of it: `100201({"name": ...})` is a
+file, version 1. The number belongs to the format and not to the name of the tool, so `ls`, `stat` and `find` give the same one,
+and another program can give it too. Where the fields change, that is a new version with the next number.
+
+- `src/records.hpp` has every record as a struct, each with its tag. A program in C++ includes it and reads the output with
+  `cbor::structs::decode`.
+- `src/kinds.inc` lists each number with the names and the types of the fields. The compiler compares the two, so a record that
+  changed with no new version does not compile.
+- For `ip`, `lsblk`, `findmnt`, `lscpu`, `journalctl` and `systemctl`, the original chooses the fields, and the list has `*`.
+- `cut` makes a record that only this call has, so it has no tag of a format.
+
+## One program
+
+`typed-userland` holds every tool. A link with the name of a tool runs it (`ls -> typed-userland`), and `typed-userland ls` runs it with the switch
+on, for this command only. Without the switch, and with an input that has no tag 55799, the GNU tool works.
+
+## The switch
+
+`TYPED_PIPE=cbor` makes a source such as `ls` give records. Without it, the GNU tool from `/usr/bin` runs.
+
+```
+TYPED_PIPE=cbor ls | where size gt 1000 | sort -r size | show name size user
+```
+
+Only the source needs it. An option that only the GNU tool has, such as `ls -l`, runs the GNU tool, also with the switch.
+Set it before one command and do not export it: a script that reads the output of a plain `ls` needs the text. A filter such as `sort` looks for the tag at the start of its input. EDN with no tag and JSON are text, so `sort` needs the switch for them. `where` and `show` have no GNU tool, so they
+read them always.
+
+## Secrets
+
+`ps`, `env` and `printenv` do not give out a password by accident. The key says that its value is a secret, and the whole
+value goes behind the tag 1397048146 as `undefined`. With the option `--secrets`, the value stands in the tag. An
+argument with a secret in it is the array of its pieces: `['--password=', 1397048146(undefined)]`.
+
+- `data/secrets.edn` says which key of which program has a secret. The build makes `secrets.cbor` of it, and `SECRETS_FILE`
+  names the place where the tools look for it. With no list there is no output.
+- For a key that is not in the list, its name decides, such as `--api-token`.
+- A URL is shown as it is, also with a password in it: whoever writes one there does so on purpose.
+- The number of the tag is not registered at IANA yet.
+
+## The tools
+
+- `ls [folder]`: every entry with every field, always. The receiver chooses. The fields are `name` (bytes), `type`,
+  `hidden`, `permissions` (a number), `user`, `group`, `user_id`, `group_id`, `size`, `allocated`, `links`, `inode`,
+  `device`, `modified`, `accessed`, `changed`, `created` and `target` (of a link).
+- `df`: every mount, with `source`, `target`, `type`, `size`, `used`, `available` (bytes), `used_percent`, `inodes`,
+  `inodes_used`, `inodes_available` and `inodes_used_percent`.
+- `ps`: every process, from `/proc`. `src/records.hpp` lists the fields: names and arguments, users and groups, times, memory,
+  scheduling, page faults, and the bytes that it read and wrote. What the kernel shows to the owner only can be absent.
+- `git log` and `git status`: every commit with `commit`, `tree`, `parents`, `author`, `author_email`, `authored`, `committer`,
+  `committer_email`, `committed`, `refs`, `subject` and `body`; every changed file with `path`, `original_path`, `staged` and
+  `unstaged`. Options that choose commits work, such as `-n 5`, `--since=` and `--author=`, and so does `-C folder`. With any
+  other option or command, git works alone.
+- `ss`: every socket of TCP and UDP, with `protocol`, `state`, `local`, `local_port`, `remote`, `remote_port`, `receive_queue`,
+  `send_queue`, `user`, `user_id`, `inode` and `processes`. An address is one of RFC 9164. The processes of other users are there for root only.
+- `free`, `uptime`, `date`: one record. Sizes are in bytes.
+- `sha256sum`, `md5sum`, `sha1sum`, `sha224sum`, `sha384sum`, `sha512sum`, `b2sum`: `path`, `algorithm` and `digest` (bytes).
+- `ip`, `lsblk`, `findmnt`, `lscpu`, `journalctl`, `systemctl list-units|list-unit-files|list-timers|list-sockets`: the original
+  writes JSON, and each element of its list is a record with the names that it has there. `ip` does so only for a command
+  that shows something. `journalctl` takes the options that choose lines, such as `-u`, `-n`, `-f` and `--since`. Its times are
+  times, and `--secrets` shows what the arguments and the environment of a process hide. The text of a message stays as it is.
+- An original that works for one of these tools writes its errors as text. Its exit code comes in an error record.
+- `ps` has the threads in `thread_list`, each with `id`, `name`, `state` and `cpu_seconds`; `threads` is their number.
+- `top`: the records of `ps` and `cpu_percent`, which is the part of one processor that the process took in one second. It ends
+  after one round: `typed-userland top | sort -r cpu_percent | head -n 5 | show id name cpu_percent`.
+- `lsof`: every open file of every process, with its working folder, its root folder and its executable. A file that is only mapped
+  is not there.
+- `lspci`, `lsusb`, `lsmod`: every device and every module of the kernel. The names of devices come from `pci.ids` and `usb.ids`, where
+  the system has them.
+- `vmstat`: one record with what the system has done since its start.
+- `where field eq|ne|lt|le|gt|ge|has value`: the value is read as the type of the field. For every other kind of field it
+  is EDN, which names the type: `where ip eq "IP'192.0.2.1'"`. `eq` and `ne` take every kind.
+- `sort [-r] field`: records without the field stand last. A list, a map and a tag have no order.
+- `field` is a name, or a path into a record: `size`, `user.name`, `$["a b"]`, `ages[-1]`. No wildcards. An argument that
+  is no path is a key in EDN: `7`, `"h'ff'"`, `'[1, 2]'`.
+- `show [field...]`: a table of these fields. `show`: files as with `ls -l`. `show --all`: every field. `show --raw`: the diagnostic notation of CBOR. Only `show` and `values` make text.
+
+- `values field...`: only the values, each with a zero byte at its end, for every shell and for `xargs -0`. Numbers, times and
+  texts come as they are, and every other value in EDN.
+
+```
+typed-userland ls | values name size | while IFS= read -r -d '' name && IFS= read -r -d '' size; do echo "$size $name"; done
+```
+
+A key and a value can be every item that CBOR has, and so can each item of the stream.
+
+Of a key that stands twice, every tool reads the first.
+
+## Build
+
+```
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-16 \
+      -DLIGHTNING_CBOR_DIR=../lightning-cbor
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
