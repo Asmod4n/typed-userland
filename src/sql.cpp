@@ -1321,8 +1321,6 @@ struct scanned_condition {
     std::string text;
     /// The names and the other words, also those in double quotes.
     std::vector<std::string> words;
-    /// For each `?`, whether it stands for such a value. Every other one takes an argument.
-    std::vector<bool> is_in_edn;
     /// The commands of `run`. SQL has a name with the place in this list for each, because SQLite takes
     /// `ls /A` and `ls /a` as one name.
     std::vector<std::string> commands;
@@ -1408,7 +1406,6 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
             if (std::optional<owned_value> item = value_from_edn(up_to)) {
                 constants.add(std::move(*item));
                 made.text += " ? ";
-                made.is_in_edn.push_back(true);
                 rest.remove_prefix(up_to.size());
                 return true;
             }
@@ -1456,12 +1453,17 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
                 look_for_the_from(word);
                 pass(word.size());
             }
-        } else if (first == '?' && (rest.size() == 1 || !is_of_a_word(rest.at(1)))) {
-            made.is_in_edn.push_back(false);
-            pass(1);
+        } else if (first == ':' && rest.size() > 1 && is_of_a_word(rest.at(1))) {
+            const std::string_view name = rest.substr(1);
+            const std::string_view behind{std::ranges::find_if_not(name, is_of_a_word), name.end()};
+            // SQLite reads :a(b), :a::b and :a$b as one name.
+            if (!behind.empty() && std::string_view{"(:$"}.contains(behind.front()))
+                throw std::invalid_argument{std::format("the name of a parameter ends before {:?}", behind)};
+            pass(rest.size() - behind.size());
         } else if (std::string_view{"?:@$#"}.contains(first)) {
-            throw std::invalid_argument{
-                std::format("a value from an argument is one ? and nothing else, not {}", rest)};
+            throw std::invalid_argument{std::format(
+                "a value from an argument has a name with a colon, as in .param set :name VALUE \"user = :name\", not {}",
+                rest)};
         } else {
             if (first == '(')
                 ++open_brackets;
@@ -1476,7 +1478,7 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
 /// Looks at what SQLite makes of the condition (EXPLAIN), for what it would do without a word: only a
 /// comparison with a field and `like` know what a value in the diagnostic notation is. Such a value has to go
 /// into one of them directly, and what is not known here is refused.
-void refuse_what_would_be_false_without_a_word(const statement &program, const std::vector<bool> &is_in_edn)
+void refuse_what_would_be_false_without_a_word(const statement &program)
 {
     enum class place : std::uint8_t { operation = 1, first, second, third, fourth, fifth };
     const auto number = [&](place which) {
@@ -1498,7 +1500,7 @@ void refuse_what_would_be_false_without_a_word(const statement &program, const s
     bool every_list_is_typed = true;
     while (sqlite3_step(program.get()) == SQLITE_ROW) {
         const std::string_view operation = text(place::operation);
-        if (operation == "Variable" && is_in_edn.at(std::bit_cast<unsigned>(number(place::first)) - 1U))
+        if (operation == "Variable" && sqlite3_bind_parameter_name(program.get(), number(place::first)) == nullptr)
             of_values.insert(number(place::second));
         else if (std::ranges::contains(comparisons, operation))
             // SQLite makes a text of a number only for the field itself, and not for +size.
@@ -1522,12 +1524,42 @@ void refuse_what_would_be_false_without_a_word(const statement &program, const s
                                         "IP'192.0.2.1', and not in a function"};
 }
 
-void expect_an_argument_for_each_mark(const scanned_condition &in_sql, std::size_t count)
+/// The text for each parameter of the statement, in the order of SQLite. One with a name takes the value of that name,
+/// and one without takes the next constant in EDN.
+std::vector<std::string> texts_to_bind(const statement &whole, std::span<const std::string> constants,
+                                       std::span<const parameter> parameters)
 {
-    const auto marks = std::ranges::count(in_sql.is_in_edn, false);
-    if (std::cmp_not_equal(marks, count))
-        throw std::invalid_argument{
-            std::format("the SQL has {} times ?, and {} arguments follow it", marks, count)};
+    std::vector<std::string> made;
+    std::set<std::string_view> used;
+    for (const int place : std::views::iota(1, sqlite3_bind_parameter_count(whole.get()) + 1)) {
+        const char *const name = sqlite3_bind_parameter_name(whole.get(), place);
+        if (name == nullptr) {
+            if (constants.empty())
+                throw std::logic_error{"a value of the SQL was lost"};
+            made.push_back(constants.front());
+            constants = constants.subspan(1);
+            continue;
+        }
+        const auto found = std::ranges::find(parameters, std::string_view{name}, &parameter::name);
+        // The shell of SQLite takes NULL for it, and then nothing fits.
+        if (found == parameters.end())
+            throw std::invalid_argument{std::format("{0} has no value: .param set {0} VALUE stands before the SQL", name)};
+        used.insert(found->name);
+        made.emplace_back(found->value);
+    }
+    if (!constants.empty())
+        throw std::logic_error{"a value of the SQL was lost"};
+    for (const parameter &each : parameters)
+        if (!used.contains(each.name))
+            throw std::invalid_argument{std::format("the SQL has no parameter {}", each.name)};
+    return made;
+}
+
+void bind_the_texts(const database &open, const statement &whole, std::span<const std::string> texts)
+{
+    for (const auto &[place, text] : std::views::zip(std::views::iota(1), texts))
+        expect_ok(open, sqlite3_bind_text64(whole.get(), place, text.data(), text.size(), release_nothing,
+                                            SQLITE_UTF8));
 }
 
 void give_a_stored_value(sqlite3_context *destination, const stored_column &from, const value &held)
@@ -1914,38 +1946,22 @@ owned_value value_of_the_result(const statement &from, int place, bool has_one_o
 
 } // namespace
 
-bool takes_arguments(std::string_view condition)
-{
-    constants_in_edn ignored;
-    return condition.contains('?') && !condition.starts_with('$') &&
-           std::ranges::contains(scan(condition, ignored).is_in_edn, false);
-}
-
-void pass_the_records_that_fit(const std::string &condition, std::span<const std::string_view> arguments,
+void pass_the_records_that_fit(const std::string &condition, std::span<const parameter> parameters,
                                std::istream &input, const std::function<void(std::span<const char>)> &take)
 {
     const database open = opened();
     expect_ok(open, sqlite3_create_module(open.get(), "r", &module_of_the_stream, nullptr));
     const scanned_condition in_sql = scan(condition, table().constants());
-    expect_an_argument_for_each_mark(in_sql, arguments.size());
     // The line ends before the bracket, so that a comment in the condition does not hide it. What leaves the
     // one bracket of the first form, such as `1) order by (size`, breaks in the three of the second one, and
     // what leaves three breaks in the first.
     const statement alone = prepared(open, std::format("select ({}\n) from r", in_sql.text));
     const std::string text = std::format("select 1 from r where ((({}\n)))", in_sql.text);
     const statement whole = prepared(open, text);
-    refuse_what_would_be_false_without_a_word(prepared(open, std::format("explain {}", text)),
-                                              in_sql.is_in_edn);
-    if (std::cmp_not_equal(sqlite3_bind_parameter_count(whole.get()), in_sql.is_in_edn.size()))
-        throw std::logic_error{"a value of the condition was lost"};
-    const auto words = table().constants().words();
-    auto word = words.begin();
-    auto argument = arguments.begin();
-    for (const auto &[place, is_in_edn] : std::views::zip(std::views::iota(1), in_sql.is_in_edn)) {
-        const std::string_view bound = is_in_edn ? std::string_view{*word++} : *argument++;
-        expect_ok(open, sqlite3_bind_text64(whole.get(), place, bound.data(), bound.size(), release_nothing,
-                                            SQLITE_UTF8));
-    }
+    refuse_what_would_be_false_without_a_word(prepared(open, std::format("explain {}", text)));
+    const std::vector<std::string> constants(std::from_range, table().constants().words());
+    const std::vector<std::string> bound = texts_to_bind(whole, constants, parameters);
+    bind_the_texts(open, whole, bound);
     table().look_for_other_spellings(in_sql.words);
     table().read_from(input);
     while (true) {
@@ -1960,7 +1976,7 @@ void pass_the_records_that_fit(const std::string &condition, std::span<const std
     table().throw_where_a_field_never_came();
 }
 
-void give_the_answer(const std::string &statement_in_sql, std::span<const std::string_view> arguments,
+void give_the_answer(const std::string &statement_in_sql, std::span<const parameter> parameters,
                      const std::function<void(std::string_view, std::span<const value>)> &take)
 {
     const database open = opened();
@@ -1970,7 +1986,6 @@ void give_the_answer(const std::string &statement_in_sql, std::span<const std::s
     expect_ok(open, sqlite3_create_collation(open.get(), "typed_address", flags, nullptr,
                                              compare_the_meaning<meaning_as_an_address>));
     scanned_condition in_sql = scan(statement_in_sql, table().constants());
-    expect_an_argument_for_each_mark(in_sql, arguments.size());
     // Nothing starts for a text that is no question.
     const std::string_view first = in_sql.words.empty() ? std::string_view{} : in_sql.words.front();
     const bool needs_a_select = starts_behind_the_select(first);
@@ -1982,24 +1997,16 @@ void give_the_answer(const std::string &statement_in_sql, std::span<const std::s
     if (needs_a_select)
         in_sql.text.insert(0, "select * ");
 
-    std::vector<std::string> bound;
-    const auto constants = table().constants().values();
-    auto constant = constants.begin();
-    auto argument = arguments.begin();
-    for (const bool is_in_edn : in_sql.is_in_edn)
-        bound.push_back(is_in_edn ? text_for_sqlite(*constant++) : std::string{*argument++});
-
     const statement whole = prepared_with_its_sources(open, in_sql.text, in_sql.commands);
     const int count = sqlite3_column_count(whole.get());
     if (count == 0 || sqlite3_stmt_readonly(whole.get()) == 0 || sqlite3_stmt_isexplain(whole.get()) != 0)
         throw std::invalid_argument{"tuql takes a select and nothing else"};
+    const std::vector<std::string> constants(
+        std::from_range, table().constants().values() | std::views::transform(text_for_sqlite));
+    const std::vector<std::string> bound = texts_to_bind(whole, constants, parameters);
     refuse_texts_beside_numbers(
         prepared_with_its_sources(open, std::format("explain {}", in_sql.text), in_sql.commands), bound);
-    if (std::cmp_not_equal(sqlite3_bind_parameter_count(whole.get()), bound.size()))
-        throw std::logic_error{"a value of the statement was lost"};
-    for (const auto &[place, text] : std::views::zip(std::views::iota(1), bound))
-        expect_ok(open, sqlite3_bind_text64(whole.get(), place, text.data(), text.size(), release_nothing,
-                                            SQLITE_UTF8));
+    bind_the_texts(open, whole, bound);
 
     // Behind `union`, a field comes from several places, and SQLite names only the first one.
     constexpr auto several = std::to_array<std::string_view>({"union", "intersect", "except"});

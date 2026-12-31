@@ -222,16 +222,32 @@ fault "log: no text has an address" "$bin/where" "ip(s) = '1.2.3.4'" <<'END'
 {"s": "nothing"}
 END
 arg() { "$bin/where" "$@" <"$work/sql.edn" | "$bin/show" size | cells | tr '\n' ' '; }
-is "sql: arguments" "5 " "$(arg "name = ? and size < ?" five 6)"
-is "sql: an argument is never SQL" "" "$(arg "name = ?" "five' or '1' = '1")"
-is "sql: an argument for a fraction" "5 " "$(arg "f > ?" 0.7)"
-is "sql: three words where the middle one is data" "" "$(arg "name = ? and tx = ?" eq z)"
-is "sql: arguments beside EDN" "5 " "$(arg "ip = IP'192.0.2.5' and name = ? and ip like IP'192.0.2.0/24' and size = ?" five 5)"
+is "sql: arguments" "5 " "$(arg .param set :name five .param set :most 6 "name = :name and size < :most")"
+is "sql: an argument is never SQL" "" "$(arg .param set :n "five' or '1' = '1" "name = :n")"
+is "sql: an argument for a fraction" "5 " "$(arg .param set :f 0.7 "f > :f")"
+is "sql: an argument with the name of a comparison" "" "$(arg .param set :n eq .param set :x z "name = :n and tx = :x")"
+is "sql: one argument in two places, and a value in EDN between them" "5 " "$(arg .param set :n five "name = :n and ip = IP'192.0.2.5' and (size = 1 or name = :n)")"
+is "sql: an argument is no expression, as it is in the shell of SQLite" "" "$(arg .param set :n "'fi' || 've'" "name = :n")"
+is "sql: an argument that looks like a setting" "" "$(arg .param set :n .param .param set :x :n "name = :n or name = :x")"
+is "sql: arguments beside EDN" "5 " "$(arg .param set :n five .param set :s 5 "ip = IP'192.0.2.5' and name = :n and ip like IP'192.0.2.0/24' and size = :s")"
 is "sql: a ? in a text" "" "$(arg "name = 'what?'")"
 for f in "f = '1.5'" "f > '1.4' and f < '1.6'"; do is "sql: $f" "5 " "$(arg "$f")"; done
 is "sql: a word of SQL is no other spelling" 1 "$(printf '{"a": 1, "A": 2, "N": 3}' | "$bin/where" "a = 1 AND 'N' = 'N'" 2>/dev/null | "$bin/wc" | "$bin/show" records | cells)"
-fault "sql: an argument too few" "$bin/where" "name = ? and size = ?" five <"$work/sql.edn"
-fault "sql: an argument too many" "$bin/where" "name = ?" five 6 <"$work/sql.edn"
+fault "sql: an argument too few" "$bin/where" .param set :n five "name = :n and size = :s" <"$work/sql.edn"
+fault "sql: an argument too many" "$bin/where" .param set :n five .param set :s 6 "name = :n" <"$work/sql.edn"
+fault "sql: an argument with two values" "$bin/where" .param set :n five .param set :n six "name = :n" <"$work/sql.edn"
+fault "sql: a setting with no SQL" "$bin/where" .param set :n "size > 5" <"$work/sql.edn"
+fault "sql: a setting with no name" "$bin/where" .param eq x <"$work/sql.edn"
+fault "sql: a setting alone" "$bin/where" .param <"$work/sql.edn"
+fault "sql: two texts of SQL" "$bin/where" .param set :n five "name = :n" "size > 5" <"$work/sql.edn"
+fault "sql: a name that SQLite reads further" "$bin/where" .param set :n five "name = :n(size)" <"$work/sql.edn"
+fault "sql: a value with no name" "$bin/where" "size > ?" 4 <"$work/sql.edn"
+fault "sql: three words with a value with no name" "$bin/where" "size>?" eq 4 <"$work/sql.edn"
+for f in '1=1 or size' "1=1 or name = 'x' --" '(size' .param '? = ? or 1=1' '1=1 or ?' ':n'; do
+	fault "sql: no SQL in the place of a field: $f" "$bin/where" "$f" eq 5 <"$work/sql.edn"
+	fault "sql: no SQL in the place of a field: $f and" "$bin/where" "$f" and size gt 0 <"$work/sql.edn"
+	fault "sql: no SQL in the place of a field: $f isnull" "$bin/where" "$f" isnull <"$work/sql.edn"
+done
 for wrong in "fts3_tokenizer('a')" "length(zeroblob(900000000)) > 5" "sqlite_version() > '3'" "randomblob(5) = 1" "name = ?1" "f in (1, 2, 3)" \
 	"ip = IP'192.0.2.0/24'" "ip = [1]" "ip = {\"a\": 1}" "ip = '[1]'" "IP'192.0.2.5' in (ip, ip)" "+size > h'35'" "date(name) = DT'2026-12-17T05:00:00Z'" "IP'1.2.3.4' = IP'1.2.3.4'" \
 	"coalesce(ip, IP'1.2.3.4') = 'x'" "opt in (IP'192.0.2.9', IP'192.0.2.8', IP'192.0.2.7')" "size in (with recursive c(x) as (select 1 union all select x + 1 from c) select x from c)"; do sql_fault "$wrong"; done
@@ -554,7 +570,8 @@ is "tuql: between, in and not like" "{\"name\": 'five'} " "$(ask select name fro
 is "tuql: a time" "{\"name\": 'five'} " "$(ask select name from ls "$work/t" where modified = 2026-12-17T06:00:00+01:00)"
 is "tuql: a time stays a time" "$("$bin/ls" "$work/t/five" | "$bin/cut" modified | "$bin/show" --raw | sed 's/^55799(\(.*\))$/\1/')" "$(ask "select modified from run('ls $work/t/five')" | sed 's/ $//')"
 is "tuql: all fields are the record" "$("$bin/uname" | "$bin/show" --raw | sed 's/^55799([0-9]*(\(.*\)))$/\1/')" "$(ask select all from uname | sed 's/ $//')"
-is "tuql: an argument is a value" "{\"name\": 'five'} " "$(ask "select name from run('ls $work/t') where name = ? and size > ?" five 4)"
+is "tuql: an argument is a value" "{\"name\": 'five'} " "$(ask .param set :n five .param set :s 4 "select name from run('ls $work/t') where name = :n and size > :s")"
+is "sql: an argument with the name of a clause" "{\"name\": 'five'} " "$("$bin/ls" "$work/t" | "$bin/tuql" .param set :from five .param set :limit 4 "select name where name = :from and size > :limit" | "$bin/show" --raw | sed 's/^55799(\(.*\))$/\1/' | tr '\n' ' ')"
 is "tuql: EDN" "{\"name\": 'five'} " "$(ask "select name from run('ls $work/t') where modified = DT'2026-12-17T05:00:00Z' and name = h'66697665'")"
 is "tuql: a bool" "1 " "$(ask "select count(*) as n from run('ls $work/t') where hidden = false and size = 5" | tr -dc '0-9 ' | sed 's/^ *//')"
 is "tuql: a hidden secret is not there" "{\"name\": \"MYSQL_PWD\"} " "$(MYSQL_PWD=hunter2 ask select name, value from env where name = MYSQL_PWD | tr "'" '"')"
@@ -670,8 +687,9 @@ fault "tuql: a field that the pipe does not have" sh -c '"$1/tuql" select nme <"
 fault "tuql: a second statement behind a pipe" sh -c '"$1/tuql" "select name; select size" <"$2"' sh "$bin" "$work/u/records"
 fault "tuql: the pipe is no command" "$bin/tuql" "select * from run(stdin)"
 fault "tuql: a pipe that holds an error" sh -c '"$1/ls" /not/there 2>&1 | "$1/tuql" select name' sh "$bin"
-fault "tuql: the command is no value of an argument" "$bin/tuql" "select * from run(?)" ps
-fault "tuql: a number beside an expression" "$bin/tuql" "select id from ps where length(name) > ?" 5
+fault "tuql: the command is no value of an argument" "$bin/tuql" .param set :c ps "select * from run(:c)"
+fault "tuql: a number beside an expression" "$bin/tuql" .param set :l 5 "select id from ps where length(name) > :l"
+fault "tuql: a value with no name" "$bin/tuql" "select id from ps where id > ?" 5
 fault "tuql: a file that git would write" "$bin/tuql" select author from git log --output=x
 is "tuql: nothing wrote a file" "five link one" "$(echo *)"
 cd - >/dev/null
@@ -808,7 +826,7 @@ fault "uniq by a field that no record has" "$bin/uniq" typo <"$work/schema"
 mkdir "$work/v"; for n in x or and '?' 'x or 1=1' '(' null 'size gt 0' "a'b" true 5 'run(ps)' '"name"' -- name; do printf 1 >"$work/v/$n"; done
 "$bin/ls" "$work/v" >"$work/values"
 for n in x or and '?' 'x or 1=1' '(' null 'size gt 0' "a'b" true 5 'run(ps)' '"name"' -- name; do
-	is "a value stays a value: $n" "$n|$n|$n|$n|$n|" "$(for how in where 'where size ge 0 and' "tuql select name where"; do "$bin/"$how name eq "$n" <"$work/values" | "$bin/values" name; done | tr '\0' '|'; "$bin/where" 'name = ?' "$n" <"$work/values" | "$bin/values" name | tr '\0' '|'; "$bin/where" name between "$n" and "$n" <"$work/values" | "$bin/values" name | tr '\0' '|')"
+	is "a value stays a value: $n" "$n|$n|$n|$n|$n|" "$(for how in where 'where size ge 0 and' "tuql select name where"; do "$bin/"$how name eq "$n" <"$work/values" | "$bin/values" name; done | tr '\0' '|'; "$bin/where" .param set :n "$n" 'name = :n' <"$work/values" | "$bin/values" name | tr '\0' '|'; "$bin/where" name between "$n" and "$n" <"$work/values" | "$bin/values" name | tr '\0' '|')"
 done
 for n in '1=1 or name' .5 current_timestamp size,1 'name or 1=1' 1 true null "name' or 1=1 --" '(name'; do
 	fault "no value in the place of a field: where $n" "$bin/where" "$n" eq x <"$work/values"
@@ -818,7 +836,7 @@ for n in '1=1 or name' .5 current_timestamp size,1 'name or 1=1' 1 true null "na
 done
 is "is null and is not true" "0 $(ls -A "$work/v" | wc -l)" "$("$bin/where" name is null and size ge 0 <"$work/values" | "$bin/wc" | "$bin/show" records | cells) $("$bin/where" hidden is not true and size ge 0 <"$work/values" | "$bin/wc" | "$bin/show" records | cells)"
 fault "true is no field behind not" "$bin/where" not true eq x <"$work/values"
-for n in eq in is not '='; do is "a value behind a question mark is no comparison: $n" "$n" "$(printf '{"a": "%s", "b": 1}{"a": "z", "b": 1}' "$n" | TYPED_PIPE=edn "$bin/where" 'a = ? and b = ?' "$n" 1 | "$bin/values" a | tr -d '\0')"; done
+for n in eq in is not '='; do is "a value of a parameter is no comparison: $n" "$n" "$(printf '{"a": "%s", "b": 1}{"a": "z", "b": 1}' "$n" | TYPED_PIPE=edn "$bin/where" .param set :a "$n" .param set :b 1 'a = :a and b = :b' | "$bin/values" a | tr -d '\0')"; done
 is "words of SQL that are names of fields" "1 2 3 4 5" "$(echo '{"offset": 1, "index": 2, "table": 3, "from_": 4, "key": 5}' | TYPED_PIPE=edn "$bin/tuql" select offset, index, table, from_, key where offset ge 1 order by index desc | "$bin/show" | cells)"
 is "limit and offset" "$(ls -A "$work/v" | LC_ALL=C sort | sed -n 3,4p | tr '\n' '|')" "$("$bin/tuql" select name order by name limit 2 offset 2 <"$work/values" | "$bin/values" name | tr '\0' '|')"
 # Every shell takes the quotes away in its own way, and the program gets the same words.
@@ -826,7 +844,7 @@ for shell in dash bash zsh fish; do
 	command -v "$shell" >/dev/null || { echo "left out: $shell is not here"; continue; }
 	is "$shell: a value stays a value, and a name stays a name" "x or 1=1|1|refused" "$($shell -c "
 		'$bin/where' name eq 'x or 1=1' <'$work/values' | '$bin/values' name | tr '\\0' '|'
-		'$bin/where' 'name = ?' \"size gt 0\" <'$work/values' | '$bin/wc' | '$bin/show' records | tail -n 1 | tr -d ' ' | tr '\\n' '|'
+		'$bin/where' .param set :n \"size gt 0\" 'name = :n' <'$work/values' | '$bin/wc' | '$bin/show' records | tail -n 1 | tr -d ' ' | tr '\\n' '|'
 		'$bin/tuql' select '1=1 or name' <'$work/values' >/dev/null 2>&1 || echo refused" 2>/dev/null | tr -d '\n')"
 done
 # The folder has files with the names of fields and of a number

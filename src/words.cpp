@@ -47,7 +47,7 @@ class translator
   public:
     explicit translator(std::span<const std::string_view> given) : rest_{given} {}
 
-    sql_of_words statement()
+    sql_with_values statement()
     {
         while (!rest_.empty()) {
             const std::string_view word = take();
@@ -88,7 +88,7 @@ class translator
         }
         return std::move(made_);
     }
-    sql_of_words condition()
+    sql_with_values condition()
     {
         is_a_condition_ = true;
         while (!rest_.empty())
@@ -184,8 +184,9 @@ class translator
     }
     void value(std::string_view held)
     {
-        add("?");
-        made_.values.push_back(held);
+        std::string parameter = std::format(":{}", made_.values.size());
+        add(parameter);
+        made_.values.emplace_back(std::move(parameter), held);
     }
     /// `in a, b, c`
     void list()
@@ -228,13 +229,42 @@ class translator
     }
 
     std::span<const std::string_view> rest_;
-    sql_of_words made_;
+    sql_with_values made_;
     bool is_behind_is_ = false;
     bool is_a_condition_ = false;
     bool values_are_fields_ = false;
 };
 
 } // namespace
+
+std::optional<sql_with_values> sql_in_one_text(std::span<const std::string_view> given)
+{
+    constexpr std::string_view command = ".param";
+    constexpr std::string_view what = "set";
+    constexpr std::size_t words_of_a_setting = 4;
+    if (given.empty() || (given.size() > 1 && given.front() != command))
+        return std::nullopt;
+    sql_with_values made;
+    const auto take = [&given] {
+        const std::string_view first = given.front();
+        given = given.subspan(1);
+        return first;
+    };
+    while (given.front() == command) {
+        // The SQL stands behind the last one.
+        if (given.size() <= words_of_a_setting || given.subspan(1).front() != what)
+            throw std::invalid_argument{"use: .param set :name VALUE \"user = :name\""};
+        given = given.subspan(2);
+        const std::string_view name = take();
+        if (std::ranges::contains(made.values, name, &parameter::name))
+            throw std::invalid_argument{std::format("{} has two values", name)};
+        made.values.emplace_back(std::string{name}, take());
+    }
+    if (given.size() > 1)
+        throw std::invalid_argument{"behind .param set :name VALUE stands the SQL, as one text in quotes"};
+    made.text = given.front();
+    return made;
+}
 
 bool is_the_word(std::string_view given, std::string_view word)
 {
@@ -253,7 +283,7 @@ bool starts_behind_the_select(std::string_view word)
     return std::ranges::any_of(known, [word](std::string_view each) { return is_the_word(word, each); });
 }
 
-sql_of_words sql_from_words(std::span<const std::string_view> given, words of)
+sql_with_values sql_from_words(std::span<const std::string_view> given, words of)
 {
     translator work{given};
     return of == words::of_a_statement ? work.statement() : work.condition();

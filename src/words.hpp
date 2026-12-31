@@ -3,6 +3,9 @@
 #ifndef TYPED_WORDS_HPP
 #define TYPED_WORDS_HPP
 
+#include "sql.hpp"
+
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,11 +17,16 @@ namespace typed
 /// The table of the records that come out of the pipe.
 inline constexpr std::string_view name_of_the_input = "stdin";
 
-struct sql_of_words {
-    /// SQL with a `?` in the place of each value.
+struct sql_with_values {
+    /// SQL with the name of a parameter in the place of each value.
     std::string text;
-    std::vector<std::string_view> values;
+    std::vector<parameter> values;
 };
+
+/// `.param set :name VALUE`, as often as it is there, and then the SQL as one text, as the shell of SQLite takes it.
+/// There, VALUE is an expression of SQL, and here it is a text. One argument alone is SQL as well. Gives nothing where
+/// the arguments are words.
+[[nodiscard]] std::optional<sql_with_values> sql_in_one_text(std::span<const std::string_view> given);
 
 /// `SELECT` and `select` are one word. `word` is in small letters.
 [[nodiscard]] bool is_the_word(std::string_view given, std::string_view word);
@@ -32,7 +40,7 @@ enum class words { of_a_statement, of_a_condition };
 
 /// What stands behind a comparison is a value, whatever is in it, and never SQL. Only behind `on` it is a
 /// field. Every other argument is one name or one word.
-[[nodiscard]] sql_of_words sql_from_words(std::span<const std::string_view> given, words of);
+[[nodiscard]] sql_with_values sql_from_words(std::span<const std::string_view> given, words of);
 
 } // namespace typed
 

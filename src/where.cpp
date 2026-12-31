@@ -43,19 +43,21 @@ bool holds(const value &field, const value &part)
 
 void filter(const arguments &given, record_writer &output)
 {
-    if (given.size() == 1 || (!given.empty() && takes_arguments(given.front())))
-        return pass_the_records_that_fit(std::string{given.front()}, std::span{given}.subspan(1), std::cin,
-                                         [&output](std::span<const char> item) { output.write(item); });
+    const auto pass = [&output](const sql_with_values &made) {
+        pass_the_records_that_fit(made.text, made.values, std::cin,
+                                  [&output](std::span<const char> item) { output.write(item); });
+    };
+    if (const std::optional<sql_with_values> made = sql_in_one_text(given))
+        return pass(*made);
+    if (!given.empty() && given.front().contains('?'))
+        throw std::invalid_argument{"a value for SQL in one text has a name: where .param set :min 5 \"size > :min\""};
     if (given.empty())
         throw std::invalid_argument{"use: where size gt 5 and name like %.log, or as one text of SQL: where "
                                     "\"size > 5 and name like '%.log'\""};
     constexpr auto other_words = std::to_array<std::string_view>({"has", "like"});
     if (given.size() != 3 || (!std::ranges::contains(comparisons, given.at(1), &comparison::word) &&
-                              !std::ranges::contains(other_words, given.at(1)))) {
-        const sql_of_words made = sql_from_words(given, words::of_a_condition);
-        return pass_the_records_that_fit(made.text, made.values, std::cin,
-                                         [&output](std::span<const char> item) { output.write(item); });
-    }
+                              !std::ranges::contains(other_words, given.at(1))))
+        return pass(sql_from_words(given, words::of_a_condition));
     const field_name name{given.at(0)};
     const auto chosen = std::ranges::find(comparisons, given.at(1), &comparison::word);
     const bool asks_for_a_part = given.at(1) == "has";

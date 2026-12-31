@@ -103,8 +103,8 @@ Open:
 
 What the new form itself brings, tried on 2026-12-31, and not built:
 
-- For the owner: `where "$field" eq x` and `where "size > ?" 5` have one form, so a variable in the first place can hold SQL. `--` between the SQL and
-  its values would separate them.
+- `where "$field" "$comparison" "$value" ...` with a variable for the comparison too can become `.param set`, and then a later word is SQL. Write the
+  comparison itself into the script.
 - `sort` takes a file for a file, where its name is a field of a foreign record only, such as `ifname` of `ip`. The input cannot decide it, because the
   GNU tool must not wait. `sort size` waits for the first bytes where a file `size` exists.
 - `from ls "$d"` ends the command at a folder with a name such as `left`. Write `./$d`.

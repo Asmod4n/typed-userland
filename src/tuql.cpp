@@ -17,15 +17,20 @@ void answer(const arguments &given, record_writer &output)
     if (given.empty())
         throw std::invalid_argument{
             "use: tuql select name, resident from ps where user = root, or as one text: tuql "
-            "\"select name, resident from ps where user = ?\" root"};
+            ".param set :user root \"select name, resident from ps where user = :user\""};
     const auto write = [&output](std::string_view shape, std::span<const value> made) {
         output.write_fields(0, shape, made);
     };
     if (starts_with_a_select(given.front()) || starts_behind_the_select(given.front())) {
-        const sql_of_words made = sql_from_words(given, words::of_a_statement);
+        const sql_with_values made = sql_from_words(given, words::of_a_statement);
         return give_the_answer(made.text, made.values, write);
     }
-    give_the_answer(std::string{given.front()}, std::span{given}.subspan(1), write);
+    const std::optional<sql_with_values> made = sql_in_one_text(given);
+    if (!made)
+        throw std::invalid_argument{std::format("{:?} starts no statement. A value for SQL in one text stands before it: "
+                                                "tuql .param set :user root \"select name from ps where user = :user\"",
+                                                given.front())};
+    give_the_answer(made->text, made->values, write);
 }
 
 } // namespace

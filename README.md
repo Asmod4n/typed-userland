@@ -124,9 +124,9 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
     a number is not there in the answer. A field with no value
     is not there. `order by` puts such records first.
   - Only what stands in the list of `src/source.cpp` can start: tools that read, with the options that are harmless. No shell reads the command. There is
-    no other statement than `select`, no file, and no function that does more than compute. A value goes in with `?`, as in `where`, and it
+    no other statement than `select`, no file, and no function that does more than compute. A value goes in with `.param set`, as in `where`, and it
     is never a command. A text in the place of a number is an error.
-  - In a statement of words, the program puts each name in double quotes and each value behind a `?`, and SQLite reads that. So a value is never a name
+  - In a statement of words, the program puts each name in double quotes and the name of a parameter in the place of each value, and SQLite reads that. So a value is never a name
     or SQL, whatever the shell does with quotes, and a number is no field: write `order by size`, not `order by 2`.
   - Behind `limit`, `group by` and `select`, a word is one name, so `"$name"` brings no SQL in. Without the double quotes the shell makes several
     words of it: write them in a script.
@@ -179,8 +179,10 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
   - Without any quotes, each word is an argument: `where resident gt 100000000 and user = root and name like py%`. `>` and `<` belong to
     the shell, so `gt`, `ge`, `lt`, `le`, `eq` and `ne` stand for them, and also `-gt` as in `test`. What stands behind a comparison is always a
     value. The list of `in` is `state in listen, established`. Brackets need the one text in quotes.
-  - In a script, a value goes in as an argument and never into the text: `where "name = ? and size > ?" "$name" 5`. It is a text like
-    `'...'`, and nobody reads it as SQL. In `like ?` a `%` stays a `%` of the pattern.
+  - In a script, a value goes in as an argument and never into the text. As in the shell of SQLite, it gets a name first, and the SQL stands
+    last, as one text: `where .param set :name "$name" .param set :min 5 "name = :name and size > :min"`. It is a text like `'...'`, and nobody
+    reads it as SQL. The shell of SQLite would compute `1+1` there. In `like :name` a `%` stays a `%` of the pattern. Write the comparison behind a field
+    from a variable yourself: `where "$field" eq "$value"`.
   - `ip(text)` is the first address in a text, `clock(text)` the time of the day of its first time, and `day(text)` the day, as the
     text writes them, with no change of the zone: `where "ip(text) like '192.0.2.0/24' and clock(text) between '06:00' and
     '16:00'" <app.log`. A time is one of RFC 3339, also with a blank in the place of the `T`. The forms of syslog and Apache are not known yet.
