@@ -6,8 +6,6 @@
 
 #include <simdutf.h>
 
-#include <tuple>
-
 namespace typed
 {
 
@@ -76,93 +74,21 @@ template <class Unit> class pattern_of_sql
     std::vector<piece> pieces_ = std::vector<piece>(1);
 };
 
-/// The addresses that have the same first bits (RFC 4632 and RFC 4291). An address of version 4 is held as
-/// the one of version 6 that stands for it, `::ffff:192.0.2.1` (RFC 4291, section 2.5.5.2). So a network of
-/// version 4 has the address of a socket of version 6 that speaks version 4.
-class network
+/// Says whether the address is in the network. A socket of version 6 that speaks version 4 has the address
+/// `::ffff:192.0.2.1` for `192.0.2.1` (RFC 4291, section 2.5.5.2), so a network of version 4 has it too.
+[[nodiscard]] constexpr bool has(const cbor::ip_network &network, const cbor::ip_address &one)
 {
-  public:
-    /// Nothing where the text is no network such as `192.0.2.0/24` and no address.
-    [[nodiscard]] static std::optional<network> from(std::string_view text)
-    {
-        const std::optional<std::vector<char>> item = item_from_edn(std::format("IP'{}'", text));
-        if (!item)
-            return std::nullopt;
-        if (const auto one = read_as<address>(*item))
-            return network{
-                std::visit([](const auto &held) { return bytes_of_the_address(held.content); }, *one),
-                bits_of_an_address, std::holds_alternative<address_4>(*one)};
-        if (const auto some = read_as<network_4>(*item))
-            return network{bytes_of_the_address_4(std::get<1>(some->content)),
-                           bits_before_version_4 + std::get<0>(some->content), true};
-        if (const auto some = read_as<network_6>(*item))
-            return network{bytes_of_the_address(std::get<1>(some->content)), std::get<0>(some->content),
-                           false};
-        return std::nullopt;
-    }
-
-    [[nodiscard]] bool has(const address &one) const;
-
-  private:
-    using all_bytes = std::array<std::byte, bytes_of_version_6>;
-    /// The length stands first, and the zeros at the end of the bytes are left out (RFC 9164, section 3.2).
-    using parts = std::tuple<std::uint8_t, std::vector<std::byte>>;
-    using network_4 = cbor::tagged_item<parts, tag_of_version_4>;
-    using network_6 = cbor::tagged_item<parts, tag_of_version_6>;
-    static constexpr std::size_t bits_of_an_address = 128;
-    static constexpr std::size_t bits_before_version_4 = 96;
-
-    network(const all_bytes &of, std::size_t count_of_bits, bool is_of_version_4)
-        : bytes_{of}, count_of_bits_{count_of_bits}, is_of_version_4_{is_of_version_4}
-    {
-    }
-
-    /// Copies what is there. zip ends with the shorter one, so no byte lands outside.
-    static all_bytes bytes_of_the_address(bytes held)
-    {
-        all_bytes made{};
-        for (auto [to, from] : std::views::zip(made, held))
-            to = from;
-        return made;
-    }
-    static all_bytes bytes_of_the_address_4(bytes held)
-    {
-        constexpr std::size_t zeros = 10;
-        constexpr std::byte set{0xff};
-        all_bytes made{};
-        std::ranges::fill(made | std::views::drop(zeros) | std::views::take(2), set);
-        for (auto [to, from] : std::views::zip(made | std::views::drop(zeros + 2), held))
-            to = from;
-        return made;
-    }
-    static all_bytes bytes_of_the_address(const std::array<std::byte, 4> &held)
-    {
-        return bytes_of_the_address_4(bytes{held});
-    }
-
-    static auto bits_of(const all_bytes &of)
-    {
-        static constexpr std::array each_bit{std::byte{0x80}, std::byte{0x40}, std::byte{0x20},
-                                             std::byte{0x10}, std::byte{0x08}, std::byte{0x04},
-                                             std::byte{0x02}, std::byte{0x01}};
-        return std::views::cartesian_product(of, each_bit) | std::views::transform([](const auto &pair) {
-                   return (std::get<0>(pair) & std::get<1>(pair)) != std::byte{};
-               });
-    }
-
-    all_bytes bytes_;
-    std::size_t count_of_bits_;
-    bool is_of_version_4_;
-};
-
-inline bool network::has(const address &one) const
-{
-    if (!is_of_version_4_ && std::holds_alternative<address_4>(one))
-        return false;
-    const all_bytes other =
-        std::visit([](const auto &held) { return bytes_of_the_address(held.content); }, one);
-    return std::ranges::equal(bits_of(bytes_) | std::views::take(count_of_bits_),
-                              bits_of(other) | std::views::take(count_of_bits_));
+    constexpr std::size_t size_of_version_4 = 4;
+    static constexpr cbor::ip_network stand_for_version_4 = [] {
+        cbor::ip_network made;
+        const cbor::decode_result read = cbor::from_chars("::ffff:0:0/96", made);
+        return read ? made : throw std::logic_error{"no network"};
+    }();
+    if (network.address().is_v6() || !stand_for_version_4.contains(one))
+        return network.contains(one);
+    std::array<std::byte, size_of_version_4> last{};
+    std::ranges::copy(one.octets().last<size_of_version_4>(), last.begin());
+    return network.contains(cbor::ip_address{last});
 }
 
 /// The argument behind `like`, which is read once. The kind of each field says what it means.
@@ -171,7 +97,7 @@ class like_pattern
   public:
     explicit like_pattern(std::string_view argument)
         : argument_{argument}, for_bytes_{std::as_bytes(std::span{argument})},
-          network_{network::from(argument)}
+          network_{whole_text_as<cbor::ip_network>(argument)}
     {
         if (const std::optional<std::u32string> characters = characters_of(argument))
             for_text_.emplace(std::span<const char32_t>{*characters});
@@ -210,19 +136,19 @@ class like_pattern
     }
     [[nodiscard]] bool fits_the_address(const any_item &item) const
     {
-        const std::optional<address> one = read_as<address>(item);
+        const std::optional<cbor::ip_address> one = read_as<cbor::ip_address>(item);
         if (!one)
             throw_for_the_kind();
         if (!network_)
             throw std::invalid_argument{std::format(
                 "{:?} is no network such as 192.0.2.0/24, and the field is an address", argument_)};
-        return network_->has(*one);
+        return has(*network_, *one);
     }
 
     std::string_view argument_;
     pattern_of_sql<std::byte> for_bytes_;
     std::optional<pattern_of_sql<char32_t>> for_text_;
-    std::optional<network> network_;
+    std::optional<cbor::ip_network> network_;
 };
 
 } // namespace typed

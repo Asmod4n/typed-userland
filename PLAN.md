@@ -23,7 +23,7 @@ Rewrite the command line tools that a person needs all the time, so that they pa
 
 ## What lightning-cbor does here
 
-All reading and writing of CBOR, EDN and JSON comes from lightning-cbor, branch `dev`. The last check ran with commit 88e1e75. Nothing in that repository was changed.
+All reading and writing of CBOR, EDN and JSON comes from lightning-cbor, branch `dev`. The last check ran with commit bfa9279. Nothing in that repository was changed.
 
 `cbor::data_item` holds an item of any kind, also a key. No code here names `cbor::detail`.
 

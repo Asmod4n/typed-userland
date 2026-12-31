@@ -25,14 +25,6 @@ using guarded_text = std::variant<owned_bytes, secret, std::vector<piece>>;
 /// A text that nobody has checked for UTF-8 comes as its bytes where it is not.
 using text_or_bytes = std::variant<std::string_view, bytes>;
 
-/// The tags of an address of the Internet (RFC 9164).
-inline constexpr std::uint64_t tag_of_version_4 = 52;
-inline constexpr std::uint64_t tag_of_version_6 = 54;
-inline constexpr std::size_t bytes_of_version_6 = 16;
-using address_4 = cbor::tagged_item<std::array<std::byte, 4>, tag_of_version_4>;
-using address_6 = cbor::tagged_item<std::array<std::byte, bytes_of_version_6>, tag_of_version_6>;
-using address = std::variant<address_4, address_6>;
-
 } // namespace typed
 
 namespace typed::records
@@ -280,9 +272,9 @@ struct owner_of_a_socket {
 struct socket {
     std::string_view protocol;
     std::string_view state;
-    address local;
+    cbor::ip_address local;
     std::uint16_t local_port;
-    address remote;
+    cbor::ip_address remote;
     std::uint16_t remote_port;
     std::uint64_t receive_queue;
     std::uint64_t send_queue;

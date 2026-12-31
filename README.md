@@ -112,10 +112,13 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
   the system has them. `-DSYSTEM_ROOT=/some/folder` lets them read a copy of `/sys`, `/proc/modules` and the two lists.
 - `vmstat`: one record with what the system has done since its start.
 - `where "condition"`: a condition of SQL, which SQLite reads. Nothing is stored: a record passes or not, one after the other.
-  - `where "size > 1000000 and name like '%.log'"`, `where "date(modified) = '2026-12-17' and time(modified) between '05:00' and '05:15'"`,
+  - `where "size > 1000000 and name like '%.log'"`, `where "date(modified) = '2026-12-17' and time(modified) between '05:00' and '05:15:00'"`,
     `where "remote like '192.0.2.0/24' or remote = '198.51.100.1'"`
   - A name is a field. A path and a word of SQL need double quotes: `"user.name" = 'ann'`, `"group" = 1`. A text needs single ones.
   - The kind that the field has in CBOR decides: `size > 'big'` is an error, and a time compares as a time. `like` is the one below.
+    That holds where the field stands directly beside the comparison, and not for `(select size) > 'big'` or `collate`.
+  - Bytes compare as `hex(digest) = 'FF01'`. A secret that is not shown is NULL. An address of version 6 that stands for one of version 4
+    fits `like '192.0.2.0/24'`, and it is not equal to the one of version 4.
   - Times are in UTC. `time()`, `date()` and every other function of SQLite work, and what they give is a value of SQLite: it has
     numbers and texts only, and there `size * 2 > 'big'` is false and no error. So is `size = name`, two fields of different kinds.
   - A field has one kind in the whole input. A list and a map have the order of their bytes.

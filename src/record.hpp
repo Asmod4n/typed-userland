@@ -7,6 +7,7 @@
 #include <cbor/chrono.hpp>
 #include <cbor/doc_end.hpp>
 #include <cbor/edn.hpp>
+#include <cbor/ip.hpp>
 #include <cbor/owning.hpp>
 #include <cbor/path.hpp>
 #include <cbor/structs.hpp>
@@ -90,10 +91,9 @@ template <class Duration>
 {
     if (const std::optional<plain_value> plain = read_as<plain_value>(item))
         return std::visit([](const auto &held) -> value { return held; }, *plain);
-    // Tag 1 counts whole seconds. A time that nanoseconds cannot count stays an item.
-    if (const auto whole = read_as<std::chrono::sys_seconds>(item))
-        if (const std::optional<time_point> time = time_of(*whole))
-            return *time;
+    // Tag 0 and tag 1 are times too. One that nanoseconds cannot count stays an item.
+    if (const std::optional<time_point> time = read_as<time_point>(item))
+        return *time;
     return item;
 }
 
@@ -269,25 +269,36 @@ template <class Number, class... Format>
     return number;
 }
 
+/// Reads the whole text as a type that the library reads from the front of a text.
+template <class T> [[nodiscard]] std::optional<T> whole_text_as(std::string_view text)
+{
+    T read{};
+    const cbor::decode_result result = cbor::from_chars(text, read);
+    return result && result.offset == text.size() ? std::optional{read} : std::nullopt;
+}
+
+/// A day, or a time of RFC 3339. Where it names no offset, it is in UTC, as every time that a tool shows.
 [[nodiscard]] inline std::optional<time_point> time_from(std::string_view text)
 {
-    for (const char *const form : {"%FT%TZ", "%F"}) {
-        std::istringstream source{std::string{text}};
-        time_point time;
-        if (source >> std::chrono::parse(form, time) &&
-            source.peek() == std::istringstream::traits_type::eof())
-            return time;
+    if (std::optional<cbor::date_time> read = whole_text_as<cbor::date_time>(text)) {
+        read->offset = read->offset.value_or(std::chrono::minutes::zero());
+        return read->get_sys_time();
     }
+    std::istringstream source{std::string{text}};
+    time_point day;
+    if (source >> std::chrono::parse("%F", day) &&
+        source.peek() == std::istringstream::traits_type::eof())
+        return day;
     return std::nullopt;
 }
 
 /// Reads an argument of the command line as the type that the field has. Where the text alone is no such
-/// value, it is the diagnostic notation, which names its type: `IP'192.0.2.1'`, `[1, 2]`, `undefined`. The
+/// value, it is the diagnostic notation, which names its type: `[1, 2]`, `h'ff'`, `undefined`. The
 /// value points into `text` or into `memory`.
 [[nodiscard]] inline value literal_for(const value &field, std::string_view text, owned_item &memory)
 {
     const std::optional<value> read = std::visit(
-        [text]<class T>(const T &) -> std::optional<value> {
+        [text, &memory]<class T>(const T &held) -> std::optional<value> {
             if constexpr (whole_number<T>) {
                 if (const auto positive = number_from<std::uint64_t>(text))
                     return *positive;
@@ -304,6 +315,14 @@ template <class Number, class... Format>
                 return std::as_bytes(std::span{text});
             } else if constexpr (std::same_as<T, time_point>) {
                 return time_from(text);
+            } else if constexpr (std::same_as<T, any_item>) {
+                const std::optional<cbor::ip_address> named = whole_text_as<cbor::ip_address>(text);
+                if (!named || !read_as<cbor::ip_address>(held))
+                    return std::nullopt;
+                std::vector<char> item;
+                cbor::structs::encode(item, *named);
+                fill(memory, std::move(item));
+                return *memory;
             } else {
                 return std::nullopt;
             }

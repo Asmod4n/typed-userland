@@ -192,6 +192,21 @@ sql_is "" 0
 for wrong in "size > 'big'" "1 = 2 or size > 'big'" "not (size > 'big')" "size between 5 and 'x'" "f = '0.3'" "opt in (7, 8, 9)" "size like '5%'" \
 	"1 or sise > 5" "\"sise\" > 5" "u.n = 'ann'" "rowid > 1" "\"\"" "size > ?" "size > 5 and" "1) order by (size" "1); select (1" "exists(select 1 from r)" \
 	"(select 1 from sqlite_master)" "load_extension('x')" "count(*) > 1" "name like 'f%' escape 'x'"; do sql_fault "$wrong"; done
+sql_is "300 " "cast(size as text) like '3%'"
+sql_is "5 " "b = '1'"
+sql_is "5 " "ip glob '192*'"
+sql_is "300 " "((size > 9)) and (name > 'A')"
+for wrong in "1) union all select (1" "1)) union all select ((1" "1))) union all select (((1" "1), (2" "name = x'66697665'" "ip = '192.0.2.0/24'"; do sql_fault "$wrong"; done
+{ echo '{"n": "mmmm", "g": 0}'; yes '{"n": "zz", "g": 0}' | head -n 9000; for n in aaaa bbbb cccc mmmm yyyy; do echo "{\"n\": \"$n\", \"g\": 1}"; done; } >"$work/late"
+is "sql: a list that is first needed late" 5 "$("$bin/where" "g = 1 and n in ('aaaa', 'bbbb', 'cccc', 'mmmm', 'yyyy')" <"$work/late" | "$bin/wc" | "$bin/show" records | cells)"
+printf '{"a": 1, "A": 2}\n' >"$work/spelling"
+fault "sql: two spellings that are both fields" "$bin/where" "a = 1 and A = 1" <"$work/spelling"
+is "sql: two spellings, and one is a text" 1 "$(printf '{"a": "A"}' | "$bin/where" "a = 'A'" | "$bin/wc" | "$bin/show" records | cells)"
+is "sql: a secret is NULL" "'/x' null" "$(MYSQL_PWD=hunter2 FOR_THE_TEST=/x "$bin/env" | "$bin/where" "name = 'FOR_THE_TEST' and value like '/%'" | "$bin/show" --raw | grep -o "'/x'") $(MYSQL_PWD=hunter2 "$bin/env" | "$bin/where" "name = 'MYSQL_PWD' and value is null" | "$bin/wc" | "$bin/show" records | cells | sed 's/^1$/null/')"
+is "sql: datetime()" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" "modified = datetime('2020-05-06 07:08:09')" | names)"
+printf '{"n": 1, "t": 0("2026-12-17T05:10:00.5+01:00")} {"n": 2, "t": 1(1797000000)}' >"$work/times"
+is "sql: a time with an offset" 1 "$("$bin/where" "time(t) = '04:10:00' and t = '2026-12-17T04:10:00.5Z'" <"$work/times" | "$bin/show" n | cells)"
+is "where eq with an address as it is written" 1 "$(printf "{\"a\": IP'192.0.2.1'}" | "$bin/where" a eq 192.0.2.1 | "$bin/wc" | "$bin/show" records | cells)"
 printf '{"a": 1}\n{"a": "x"}\n' >"$work/kinds"
 fault "sql: a field of two kinds" "$bin/where" "a = 1" <"$work/kinds"
 fault "where with two words" "$bin/where" size gt <"$work/sql.edn"

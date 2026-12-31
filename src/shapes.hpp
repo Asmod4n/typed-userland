@@ -57,6 +57,9 @@ template <class T> struct word_for_a_type {
 template <class Duration> struct word_for_a_type<std::chrono::sys_time<Duration>> {
     static consteval std::string make() { return "time"; }
 };
+template <> struct word_for_a_type<cbor::ip_address> {
+    static consteval std::string make() { return "52(bytes)|54(bytes)"; }
+};
 template <std::size_t N> struct word_for_a_type<std::array<std::byte, N>> {
     static consteval std::string make() { return "bytes"; }
 };
