@@ -74,10 +74,10 @@ concept one_of_a_few_words = std::is_enum_v<Word> && !words_for<Word>.empty();
 
 template <one_of_a_few_words Word> [[nodiscard]] constexpr std::optional<Word> word_from(std::string_view text)
 {
-    const auto found = std::ranges::find(words_for<Word>, text);
-    if (found == words_for<Word>.end())
-        return std::nullopt;
-    return Word(std::bit_cast<std::size_t>(std::ranges::distance(words_for<Word>.begin(), found)));
+    for (const auto &[number, word] : std::views::zip(std::views::iota(std::underlying_type_t<Word>{}), words_for<Word>))
+        if (word == text)
+            return Word{number};
+    return std::nullopt;
 }
 template <one_of_a_few_words Word> [[nodiscard]] constexpr std::string_view text_of_the_word(Word word)
 {
@@ -269,10 +269,10 @@ struct mount {
 };
 
 struct thread {
-    std::int64_t id;
+    std::int64_t id{};
     owned_bytes name;
-    state_of_a_process state;
-    double cpu_seconds;
+    state_of_a_process state{};
+    double cpu_seconds{};
 };
 
 /// ps and top. The sizes are in bytes. What the kernel shows to the owner and to root only can be absent.
@@ -449,7 +449,7 @@ struct change {
 };
 
 struct owner_of_a_socket {
-    std::int64_t id;
+    std::int64_t id{};
     bytes name;
 };
 

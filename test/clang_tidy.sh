@@ -10,7 +10,7 @@ export library
 check() {
 	# shellcheck disable=SC2046
 	clang-tidy-23 --quiet "$1" -- -std=c++23 --gcc-install-dir="$(dirname "$(g++-16 -print-libgcc-file-name)")" \
-		-D_GLIBCXX_ASSERTIONS -DCBOR_HAS_SIMDUTF '-DPROGRAM_NAME="typed-userland"' '-DSECRETS_FILE="secrets.cbor"' '-DSYSTEM_ROOT=""' \
+		-D_GLIBCXX_ASSERTIONS -DCBOR_HAS_SIMDUTF -DRECORD=process '-DPROGRAM_NAME="typed-userland"' '-DSECRETS_FILE="secrets.cbor"' '-DSYSTEM_ROOT=""' \
 		'-DORIGINAL_TOOLS_DIR="/usr/bin"' '-DORIGINAL_ADMIN_TOOLS_DIR="/usr/sbin"' \
 		-isystem "$library/include" -isystem "$library/third_party/pfr/include" \
 		$(cat "$library/cmake/limits-of-a-constant-clang.txt") 2>&1 || echo "$1: error: clang-tidy ended with $?"

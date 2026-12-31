@@ -3,22 +3,20 @@
 #ifndef TYPED_NOTATION_HPP
 #define TYPED_NOTATION_HPP
 
+#include "foreign.hpp"
 #include "formats.hpp"
 #include "kinds.hpp"
 
 #include <boost/pfr.hpp>
+#include <simdutf.h>
 
 namespace typed::notation
 {
 
-template <class T> inline constexpr bool is_a_list = false;
-template <class T> inline constexpr bool is_a_list<std::vector<T>> = !std::same_as<T, std::byte>;
 template <class T> inline constexpr bool is_a_map = false;
 template <class K, class T> inline constexpr bool is_a_map<std::map<K, T>> = true;
 template <class T> inline constexpr bool is_a_choice = false;
 template <class... Ts> inline constexpr bool is_a_choice<std::variant<Ts...>> = true;
-template <class T> inline constexpr bool can_be_absent = false;
-template <class T> inline constexpr bool can_be_absent<std::optional<T>> = true;
 template <class T>
 concept part_with_names = requires { cbor::describe_members<T>::tag; };
 
@@ -66,7 +64,7 @@ template <class T> void add_the_fields(std::string &text, const T &one)
         if constexpr (is_a_fixed_optional<M>) {
             if (member.first)
                 add_it(member.second);
-        } else if constexpr (can_be_absent<M>) {
+        } else if constexpr (is_an_optional<M>) {
             if (member)
                 add_it(*member);
         } else {
@@ -110,6 +108,40 @@ template <class T> void add(std::string &text, const T &one)
         add_the_fields(text, one);
     } else {
         add_a_leaf(text, one);
+    }
+}
+
+/// Throws for what the library lets pass, because schema does not know of it: a text that is not UTF-8, a number that
+/// stands for no word, an address with no version, and an item that is not what it says.
+template <class T> void check(const T &one)
+{
+    if constexpr (std::same_as<T, std::string_view> || std::same_as<T, std::string>) {
+        if (!simdutf::validate_utf8(one))
+            throw std::runtime_error{"the input holds a text that is not UTF-8"};
+    } else if constexpr (one_of_a_few_words<T>) {
+        std::ignore = text_of_the_word(one);
+    } else if constexpr (std::same_as<T, ip_address>) {
+        std::ignore = address_in(one);
+    } else if constexpr (std::same_as<T, item_on_the_wire>) {
+        if (foreign::kind_of(one.item) != one.kind)
+            throw std::runtime_error{"the input holds an item that is not what its record says"};
+    } else if constexpr (is_a_fixed_optional<T>) {
+        if (one.first)
+            check(one.second);
+    } else if constexpr (is_an_optional<T>) {
+        if (one)
+            check(*one);
+    } else if constexpr (is_a_choice<T>) {
+        std::visit([](const auto &held) { check(held); }, one);
+    } else if constexpr (is_a_list<T>) {
+        std::ranges::for_each(one, [](const auto &each) { check(each); });
+    } else if constexpr (is_a_map<T>) {
+        for (const auto &[key, held] : one) {
+            check(key);
+            check(held);
+        }
+    } else if constexpr (part_with_names<T>) {
+        boost::pfr::for_each_field(one, [](const auto &member) { check(member); });
     }
 }
 

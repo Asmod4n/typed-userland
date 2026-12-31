@@ -12,6 +12,10 @@ namespace typed::foreign
 void take(std::span<const char> item, std::vector<char> &into);
 /// The value of one item of any form.
 [[nodiscard]] owned_value value_in(std::vector<char> item);
+/// Says what the bytes are, where they are one whole item that no other kind of value holds.
+[[nodiscard]] std::optional<other_kind> kind_of(bytes item);
+/// What stands behind the tag of a secret that holds no bytes.
+[[nodiscard]] owned_value content_of(const other_item &secret);
 /// The items of a list, each as `take` makes it.
 [[nodiscard]] std::vector<std::vector<char>> elements_of(const other_item &list);
 [[nodiscard]] std::vector<owned_value> values_of(const other_item &list);

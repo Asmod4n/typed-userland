@@ -42,7 +42,7 @@ owned_value value_from(const M &one)
     }
     std::string text;
     notation::add(text, one);
-    return value_from_edn(text).value();
+    return held_in(value_from_edn(text));
 }
 
 /// A list, a map and a part with names have no value of their own, so they become an item of any form.
@@ -50,13 +50,11 @@ template <class M>
     requires(!std::same_as<M, guarded_text>)
 owned_value value_from(const M &one)
 {
-    if constexpr (std::same_as<M, bool>)
-        return owned_value{value{one}};
-    else if constexpr (std::unsigned_integral<M>)
+    if constexpr (std::unsigned_integral<M> && !std::same_as<M, bool>)
         return owned_value{value{std::uint64_t{one}}};
     else if constexpr (std::signed_integral<M>)
         return owned_value{value{std::int64_t{one}}};
-    else if constexpr (std::same_as<M, double> || std::same_as<M, std::string_view> || std::same_as<M, bytes> ||
+    else if constexpr (std::same_as<M, bool> || std::same_as<M, double> || std::same_as<M, std::string_view> || std::same_as<M, bytes> ||
                        std::same_as<M, time_point>)
         return owned_value{value{one}};
     else if constexpr (std::same_as<M, text_or_bytes>)
@@ -70,14 +68,8 @@ owned_value value_from(const M &one)
     else {
         std::string text;
         notation::add(text, one);
-        return value_from_edn(text).value();
+        return held_in(value_from_edn(text));
     }
-}
-
-[[noreturn]] void throw_for_the_field(const cbor::decode_result &read)
-{
-    throw std::runtime_error{
-        std::format("a field cannot be read: {}", make_error_code(read.ec).message())};
 }
 
 template <std::size_t N> struct letters {
@@ -137,8 +129,11 @@ template <class T> inline constexpr auto sorts_of = []<std::size_t... I>(std::in
 
 template <class T> TYPED_FLATTEN cbor::decode_result check_the_record(std::span<const char> item)
 {
-    T ignored{};
-    return cbor::schema::decode(item, ignored);
+    T made{};
+    const cbor::decode_result read = cbor::schema::decode(item, made);
+    if (read)
+        notation::check(made);
+    return read;
 }
 
 template <class T>

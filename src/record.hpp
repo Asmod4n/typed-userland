@@ -40,7 +40,9 @@ inline constexpr std::uint64_t tag_of_a_secret = 1397048146;
 using secret_view = cbor::tagged_item<std::optional<bytes>, tag_of_a_secret>;
 
 /// What an item is that no other kind of value holds.
-enum class other_kind : std::uint8_t { network, list, map, undefined, rest };
+/// `time` is a time that says more than nanoseconds of UTC: an offset, the name of a zone, a leap second. `secret` is a
+/// secret that holds no bytes, which only somebody else makes.
+enum class other_kind : std::uint8_t { network, list, map, undefined, rest, time, secret };
 
 /// A list, a map, `undefined`, a great number and every other item of CBOR, with its own bytes.
 struct other_item {
@@ -77,6 +79,25 @@ template <class Duration>
         return std::nullopt;
     return time_point{time};
 }
+
+/// For a value that has to be there by what stands before the call.
+template <class T> [[nodiscard]] const T &held_in(const std::optional<T> &one)
+{
+    if (!one)
+        throw std::logic_error{"a value is not there"};
+    return *one;
+}
+template <class T> [[nodiscard]] T held_in(std::optional<T> &&one)
+{
+    if (!one)
+        throw std::logic_error{"a value is not there"};
+    return *std::move(one);
+}
+
+template <class T> inline constexpr bool is_a_list = false;
+template <class T> inline constexpr bool is_a_list<std::vector<T>> = !std::same_as<T, std::byte>;
+template <class T> inline constexpr bool is_an_optional = false;
+template <class T> inline constexpr bool is_an_optional<std::optional<T>> = true;
 
 /// The one item that a text of the diagnostic notation (EDN) names, or nothing where it is no such text.
 [[nodiscard]] std::optional<owned_value> value_from_edn(std::string_view text);

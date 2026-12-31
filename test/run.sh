@@ -473,6 +473,10 @@ for each in 'one\n\ntwo\r\nlast' '\n' '\n \n  in\n' '[' '[12' '2026' '2026\n' '[
 done
 is "lines: a file of source" "$(/usr/bin/cat "$0")" "$("$bin/where" 1 <"$0" | "$bin/values" text | tr '\0' '\n')"
 is "lines: a search" "$(/usr/bin/grep -nF 'tag stands' "$0" | cut -d: -f1)" "$("$bin/where" text has 'tag stands' <"$0" | "$bin/values" number | tr '\0' '\n')"
+i=0; while [ $i -lt 9000 ]; do echo "line $i of a long text"; [ $((i % 7)) -ne 0 ] || printf 'k\303 %s\r\n\n' "$i"; i=$((i + 1)); done >"$work/long_text"; printf 'the last 77' >>"$work/long_text"
+for each in 77 'k' 'line 1' "$(printf '\r')" ' of' 'nowhere' '0'; do
+	is "lines: the numbers are the ones of grep: $each" "$(LC_ALL=C /usr/bin/grep -naF -- "$each" "$work/long_text" | cut -d: -f1 | cksum)" "$("$bin/where" text has "$each" <"$work/long_text" | "$bin/values" number | tr '\0' '\n' | cksum)"
+done
 is "lines: a document in the shell" "2|b|" "$("$bin/where" "text = 'b'" <<'TEXT' | "$bin/values" number text | tr '\0' '|'
 a
 b
@@ -715,6 +719,35 @@ LC_ALL=C sed 's/"a", "b"/"a", "c"/' "$work/shape" >"$work/changed"
 cat "$work/shape" "$work/changed" >"$work/both_shapes"; fault "two lists of names with one number" "$bin/show" <"$work/both_shapes"
 LC_ALL=C sed 's/\["a", "b"\]/[["a"     /' "$work/shape" >"$work/changed"; fault "names that are no list" "$bin/show" <"$work/changed"
 { head -c 3 "$work/shape"; tail -c +34 "$work/shape"; } >"$work/changed"; fault "a record with no names before it" "$bin/show" <"$work/changed"; cat "$work/err"
+
+# Records that no tool makes. Each one is refused where it comes in, and nothing of it goes on
+item_in_a_record() { printf '\331\331\367\332\000\001\230\375\203\033\000\000\000\000\000\000\000\005\032\000\000\000\024\172\000\000\000\012\133\042\141\042\054\040\042\142\042\135\332\000\001\227\155\204\032\000\000\000\000\033\000\000\000\000\000\000\000\005\032\000\000\000\031\202\232\000\000\000\002\032\000\000\000\025\032\000\000\000\041\232\000\000\000\002\202\030\003\033\000\000\000\000\000\000\000\001\202\030\014\332\000\001\227\321\203\030'; printf "\\$1\\032\\000\\000\\000\\015\\132\\000\\000\\000\\$2$3"; }
+for each in '001 002 \202\001' '001 001 \005' '000 002 \141a' '004 001 \005' '004 001 \366' '004 002 \005\006' '011 001 \005' '004 010 \332SECRBpw' '004 000 ' '005 001 \005' '006 001 \005'; do
+	# shellcheck disable=SC2086
+	item_in_a_record $each >"$work/hostile"
+	for t in 'show' 'wc' 'where b eq 1' 'tuql select-b'; do fault "an item that is not what its record says: $each: $t" "$bin/${t%% *}" $(case $t in *select-b) echo select b;; *' '*) echo "${t#* }";; esac) <"$work/hostile"; done
+done
+item_in_a_record 001 002 '\201\001' >"$work/hostile"; is "an item that is what its record says" "[1]" "$("$bin/values" b <"$work/hostile" | tr -d '\0')"
+"$bin/stat" "$work/d/five" | cat >"$work/schema"
+LC_ALL=C sed 's/\x98\x18\x18\x00/\x98\x18\x18\x63/' "$work/schema" >"$work/hostile"; is "one byte is another one" 1 "$(cmp -l "$work/schema" "$work/hostile" | wc -l | tr -d ' ')"
+for t in wc 'show size' 'where size gt 0' 'tuql select size'; do fault "a number that stands for no word: $t" "$bin/${t%% *}" $(case $t in *' '*) echo "${t#* }";; esac) <"$work/hostile"; done
+owner=$("$bin/values" user <"$work/schema" | tr -d '\0'); bad_owner=$(printf '%s' "$owner" | sed 's/^./\\xff/')
+LC_ALL=C sed "s/$owner/$bad_owner/" "$work/schema" >"$work/hostile"; fault "a text that is not UTF-8" "$bin/wc" <"$work/hostile"
+
+# Somebody else says more with a time than nanoseconds of UTC. It goes out as it came in, and it still is a time
+while read -r given shown; do
+	is "a time as it came: $given" "55799({\"t\": $shown})" "$(printf '{"t": %s}' "$given" | TYPED_PIPE=cbor "$bin/where" t gt 1960-01-01 | TYPED_PIPE=edn "$bin/tac" | cat)"
+done <<'TIMES'
+0("2026-01-01T00:00:00+02:00") 0("2026-01-01T00:00:00+02:00")
+1001({1:5,-10:"Europe/Berlin"}) 1001({1: dt'1970-01-01T00:00:05Z', -10: "Europe/Berlin"})
+0("2016-12-31T23:59:60Z") 0("2016-12-31T23:59:60Z")
+1(5) DT'1970-01-01T00:00:05Z'
+TIMES
+is "a secret that holds no bytes, in SQL" 'pw|' "$(printf '{"a": 1397048146("pw")}' | "$bin/tuql" select a | "$bin/values" a | tr '\0' '|')"
+is "a secret that is undefined is NULL" 1 "$(printf '{"a": 1397048146(undefined), "b": 1}' | "$bin/tuql" select b where a is null | "$bin/wc" | "$bin/show" records | cells)"
+fault "a field of the format that no record has" "$bin/tuql" select target <"$work/schema"
+{ printf '{"a0": 1'; i=1; while [ $i -lt 90000 ]; do echo ", \"$i\": 1"; i=$((i + 1)); done; echo '}'; } >"$work/wide.json"
+is "a record grows, and the next tool still takes it" 1 "$("$bin/where" a0 eq 1 <"$work/wide.json" | "$bin/wc" | "$bin/show" records | cells)"
 
 # Open files, and the counters of the system
 /usr/bin/sleep 60 <"$work/d/five" 7>>"$work/log" 8<>"$work/log" & reader=$!

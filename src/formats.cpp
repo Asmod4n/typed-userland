@@ -8,17 +8,17 @@
 namespace typed
 {
 
-namespace
-{
-
-[[noreturn]] void throw_for_the_field(const cbor::decode_result &read)
+void throw_for_the_field(const cbor::decode_result &read)
 {
     throw std::runtime_error{std::format("a field cannot be read: {}", make_error_code(read.ec).message())};
 }
 
+namespace
+{
+
 /// The format for each line of the list of the kinds, or nothing where the line has no struct.
 using formats_of_the_list = std::array<const format_of_a_record *, every_kind.size()>;
-const formats_of_the_list &format_of_each_kind() noexcept
+const formats_of_the_list &format_of_each_kind()
 {
     static const formats_of_the_list all = []<std::size_t... I>(std::index_sequence<I...>) {
         formats_of_the_list made{};
@@ -50,6 +50,8 @@ cell_on_the_wire cell_of(const value &held)
         held);
 }
 
+} // namespace
+
 value value_of(const cell_on_the_wire &held)
 {
     return std::visit(
@@ -58,19 +60,29 @@ value value_of(const cell_on_the_wire &held)
                 return nullptr;
             else if constexpr (std::same_as<T, address_of_version_4> || std::same_as<T, address_of_version_6>)
                 return cbor::ip_address{one.content};
-            else if constexpr (std::same_as<T, item_on_the_wire>)
-                return other_item{one.kind,
-                                  std::vector<char>(std::from_range, one.item | std::views::transform([](std::byte each) {
-                                                                         return std::to_integer<char>(each);
-                                                                     }))};
-            else
+            else if constexpr (std::same_as<T, item_on_the_wire>) {
+                std::vector<char> item(std::from_range, one.item | std::views::transform([](std::byte each) {
+                                                            return std::to_integer<char>(each);
+                                                        }));
+                // A tool works with the time itself. Its own bytes go out with the whole record only.
+                if (one.kind == other_kind::time)
+                    return std::get<time_point>(foreign::value_in(std::move(item)).held);
+                return other_item{one.kind, std::move(item)};
+            } else
                 return one;
         },
         held);
 }
 
+namespace
+{
+
+/// The names of one shape can take many times the bytes that they had on the wire, so this counts what they take.
+constexpr std::size_t greatest_size_of_all_names = 256UZ * 1024UZ * 1024UZ;
+constexpr std::size_t greatest_size_of_a_key = sizeof(owned_value) + sizeof(std::string);
 /// The shapes that this program has read or made.
 struct known_shapes {
+    std::size_t room = greatest_size_of_all_names;
     std::map<std::uint64_t, std::shared_ptr<const shape_of_a_record>> by_number;
     std::shared_ptr<const shape_of_a_record> last;
 };
@@ -79,6 +91,8 @@ known_shapes &shapes()
     static known_shapes all;
     return all;
 }
+
+} // namespace
 
 const std::shared_ptr<const shape_of_a_record> &shape_with(std::uint64_t number)
 {
@@ -92,6 +106,9 @@ const std::shared_ptr<const shape_of_a_record> &shape_with(std::uint64_t number)
     return known.last;
 }
 
+namespace
+{
+
 const std::shared_ptr<const shape_of_a_record> &shape_with_the_keys(std::uint64_t number, std::string_view text)
 {
     const std::optional<owned_value> list = value_from_edn(text);
@@ -102,8 +119,26 @@ const std::shared_ptr<const shape_of_a_record> &shape_with_the_keys(std::uint64_
     for (const owned_value &key : made->keys)
         made->keys_in_edn.push_back(edn_of(key.held));
     known_shapes &known = shapes();
+    const std::size_t taken = sizeof(shape_of_a_record) + 3 * text.size() + made->keys.size() * greatest_size_of_a_key;
+    if (taken > known.room)
+        throw std::runtime_error{"the names of the fields of all records take more than 256 MiB"};
+    known.room -= taken;
     known.last = made;
     return known.by_number.insert_or_assign(number, std::move(made)).first->second;
+}
+
+/// An item goes out with its own bytes, also a time that says more than a time point can.
+std::string edn_of_the_cell(const cell_on_the_wire &held)
+{
+    const auto *const item = std::get_if<item_on_the_wire>(&held);
+    if (item == nullptr)
+        return edn_of(value_of(held));
+    const std::vector<char> characters(std::from_range, item->item | std::views::transform([](std::byte each) {
+                                                            return std::to_integer<char>(each);
+                                                        }));
+    std::string text;
+    add_the_item(text, characters);
+    return text;
 }
 
 std::string text_of_the_free(const free_record &one)
@@ -111,7 +146,7 @@ std::string text_of_the_free(const free_record &one)
     const std::shared_ptr<const shape_of_a_record> shape = shape_with(one.shape);
     std::string text;
     if (shape->keys.empty() && one.cells.size() == 1)
-        return edn_of(value_of(one.cells.front()));
+        return edn_of_the_cell(one.cells.front());
     if (one.kind != 0)
         std::format_to(std::back_inserter(text), "{}(", one.kind);
     text += '{';
@@ -120,7 +155,7 @@ std::string text_of_the_free(const free_record &one)
         if (std::holds_alternative<std::monostate>(held))
             continue;
         std::format_to(std::back_inserter(text), "{}{}: {}", std::exchange(between, ", "), key,
-                       edn_of(value_of(held)));
+                       edn_of_the_cell(held));
     }
     text += one.kind != 0 ? "})" : "}";
     return text;
@@ -147,7 +182,7 @@ void add_the_item(std::string &text, std::span<const char> item)
     text += made;
 }
 
-const format_of_a_record *format_of(std::span<const char> item) noexcept
+const format_of_a_record *format_of(std::span<const char> item)
 {
     // The next record mostly has the format of the one before.
     static head_of_a_format head_before{};
@@ -169,13 +204,15 @@ bool starts_a_free_record(std::span<const char> item) noexcept
 
 cbor::decode_result check_a_free_record(std::span<const char> item)
 {
-    free_record one;
+    // The next record mostly has as many cells, so the memory stays.
+    static free_record one;
     const cbor::decode_result read = cbor::schema::decode(item, one);
     if (!read)
         return read;
-    const std::shared_ptr<const shape_of_a_record> shape = shape_with(one.shape);
+    const std::shared_ptr<const shape_of_a_record> &shape = shape_with(one.shape);
     if (one.cells.size() != std::ranges::max(shape->keys.size(), 1UZ) && !(shape->keys.empty() && one.cells.empty()))
         throw std::runtime_error{"a record has another count of values than of keys"};
+    notation::check(one.cells);
     return read;
 }
 
@@ -361,13 +398,13 @@ owned_value field_name::in_a_record_with_a_struct(const format_of_a_record &form
     if (&format != format_before_) {
         format_before_ = &format;
         shape_before_.reset();
-        const auto *const name = std::get_if<std::string_view>(&key_.held);
-        const auto found = name == nullptr ? format.names.end() : std::ranges::find(format.names, *name);
-        place_.reset();
-        if (found != format.names.end())
-            place_ = std::bit_cast<std::size_t>(std::ranges::distance(format.names.begin(), found));
+        reader_ = nullptr;
+        if (const auto *const wanted = std::get_if<std::string_view>(&key_.held))
+            for (const auto &[name, reader] : std::views::zip(format.names, format.readers))
+                if (name == *wanted)
+                    reader_ = reader;
     }
-    return place_ ? format.readers[*place_](item) : owned_value{};
+    return reader_ != nullptr ? reader_(item) : owned_value{};
 }
 
 owned_value field_name::in_a_free_record(std::span<const char> item) const

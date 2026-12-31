@@ -25,13 +25,21 @@ namespace typed
     return std::as_bytes(std::span{text});
 }
 
-/// Takes a text in blocks and makes a record of each line that is whole.
+/// Takes a text in blocks and makes a record of each line that is whole. Where the caller wants only the lines that
+/// hold a part, most of the others get no record. The caller still asks each record, so a line too many does no harm.
 class lines_of_a_text
 {
   public:
+    explicit lines_of_a_text(std::string_view wanted) : wanted_{wanted} {}
+
     void write(std::vector<char> &into, std::string_view block)
     {
-        for (std::size_t end = block.find('\n'); end != std::string_view::npos; end = block.find('\n')) {
+        while (true) {
+            if (begun_.empty())
+                block = without_the_lines_that_nobody_wants(block);
+            const std::size_t end = block.find('\n');
+            if (end == std::string_view::npos)
+                break;
             const std::string_view rest_of_the_line = block.substr(0, end);
             if (begun_.empty()) {
                 put(into, rest_of_the_line);
@@ -54,6 +62,21 @@ class lines_of_a_text
     }
 
   private:
+    /// The last line can go on in the next block, so it stays.
+    [[nodiscard]] std::string_view without_the_lines_that_nobody_wants(std::string_view block)
+    {
+        if (wanted_.empty())
+            return block;
+        const std::string_view before = block.substr(0, block.find(wanted_));
+        const auto last_end = std::ranges::find_last(before, '\n');
+        if (last_end.empty())
+            return block;
+        const std::string_view passed{before.begin(), std::ranges::next(last_end.begin())};
+        number_ += std::bit_cast<std::uint64_t>(std::ranges::count(passed, '\n'));
+        block.remove_prefix(passed.size());
+        return block;
+    }
+
     /// A receiver takes no item larger than 1 MiB, and the other field and the tags stand in it too.
     static constexpr std::size_t greatest_size = 960UZ * 1024UZ;
 
@@ -70,6 +93,7 @@ class lines_of_a_text
                              records::line_of_a_text{.number = ++number_, .text = text_in_utf_8(line)});
     }
 
+    std::string_view wanted_;
     std::string begun_;
     std::uint64_t number_ = 0;
 };

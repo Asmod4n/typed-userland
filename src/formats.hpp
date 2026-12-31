@@ -31,7 +31,7 @@ struct format_of_a_record {
 template <class Record> [[nodiscard]] const format_of_a_record &format_for() noexcept;
 
 /// The format of a record with a struct, or nothing.
-[[nodiscard]] const format_of_a_record *format_of(std::span<const char> item) noexcept;
+[[nodiscard]] const format_of_a_record *format_of(std::span<const char> item);
 /// Says whether the item starts as a record with free fields.
 [[nodiscard]] bool starts_a_free_record(std::span<const char> item) noexcept;
 [[nodiscard]] cbor::decode_result check_a_free_record(std::span<const char> item);
@@ -47,6 +47,8 @@ struct shape_of_a_record {
 };
 /// The shape that a text names. The text of a shape comes again and again, so it is read once.
 [[nodiscard]] std::shared_ptr<const shape_of_a_record> shape_from(std::string_view text);
+[[nodiscard]] const std::shared_ptr<const shape_of_a_record> &shape_with(std::uint64_t number);
+[[nodiscard]] value value_of(const cell_on_the_wire &held);
 /// The item that names a shape for the records behind it.
 [[nodiscard]] bool starts_a_shape(std::span<const char> item) noexcept;
 /// The offset is the end of the item.
@@ -74,14 +76,19 @@ struct fields_of_a_record {
 /// Says whether the item is a record and no other item of CBOR.
 [[nodiscard]] bool is_a_record(std::span<const char> item);
 
-/// The whole struct. The record has to have its tag.
-template <class Record> [[nodiscard]] Record whole_as(std::span<const char> item)
+[[noreturn]] void throw_for_the_field(const cbor::decode_result &read);
+/// The whole struct. The record has to have its tag. `made` keeps its memory for the next one.
+template <class Record> void read_the_whole(std::span<const char> item, Record &made)
 {
-    Record one{};
-    const cbor::decode_result read = cbor::schema::decode(item, one);
+    const cbor::decode_result read = cbor::schema::decode(item, made);
     if (!read)
         throw std::runtime_error{std::format("a record cannot be read: {}", make_error_code(read.ec).message())};
-    return one;
+}
+template <class Record> [[nodiscard]] Record whole_as(std::span<const char> item)
+{
+    Record made{};
+    read_the_whole(item, made);
+    return made;
 }
 
 /// The library writes the notation. This is for one item with no field in it.
@@ -122,6 +129,7 @@ class field_name
     owned_value key_;
     /// Where the last record had the field. The next one mostly has the same format and the same shape.
     mutable const format_of_a_record *format_before_ = nullptr;
+    mutable owned_value (*reader_)(std::span<const char>) = nullptr;
     mutable std::optional<std::uint64_t> shape_before_;
     mutable std::optional<std::size_t> place_;
 };

@@ -58,6 +58,8 @@ class map_of_any
     std::vector<value_type> fields_;
 };
 
+using secret_of_any = cbor::tagged_item<any_item, tag_of_a_secret>;
+
 value value_of(const any_item &item)
 {
     using plain_value = std::variant<std::nullptr_t, bool, std::uint64_t, std::int64_t, double, std::string_view,
@@ -71,6 +73,8 @@ value value_of(const any_item &item)
         return *address;
     if (const std::optional<secret_view> guarded = read_as<secret_view>(item))
         return *guarded;
+    if (const auto guarded = read_as<secret_of_any>(item))
+        return other_item{other_kind::secret, std::vector<char>(std::from_range, std::span<const char>{item})};
     const auto kind = [&item] {
         if (read_as<cbor::ip_network>(item))
             return other_kind::network;
@@ -83,12 +87,21 @@ value value_of(const any_item &item)
     return other_item{kind(), std::vector<char>(std::from_range, std::span<const char>{item})};
 }
 
-template <class T> bool put_into(T &member, const any_item &item);
+/// A time in the form of the tools is a time and nothing more. Every other one keeps its own bytes, because it can say
+/// more.
+value as_it_came(const any_item &item)
+{
+    value held = value_of(item);
+    if (const auto *const time = std::get_if<time_point>(&held)) {
+        std::vector<char> as_the_tools_write_it;
+        cbor::structs::encode(as_the_tools_write_it, *time);
+        if (item != item_in(as_the_tools_write_it))
+            return other_item{other_kind::time, std::vector<char>(std::from_range, std::span<const char>{item})};
+    }
+    return held;
+}
 
-template <class T> inline constexpr bool is_a_list = false;
-template <class T> inline constexpr bool is_a_list<std::vector<T>> = !std::same_as<T, std::byte>;
-template <class T> inline constexpr bool is_an_optional = false;
-template <class T> inline constexpr bool is_an_optional<std::optional<T>> = true;
+template <class T> bool put_into(T &member, const any_item &item);
 
 /// Each field finds its member by its name. A field that no member has must not get lost, so such a record keeps its
 /// own fields, and so does one with a field too few or of another type.
@@ -139,6 +152,10 @@ template <class T> bool put_into(T &member, const any_item &item)
         });
     } else if constexpr (requires { cbor::describe_members<T>::tag; }) {
         return put_the_fields_into(member, item);
+    } else if constexpr (std::same_as<T, time_point>) {
+        const value held = as_it_came(item);
+        const auto *const time = std::get_if<time_point>(&held);
+        return time != nullptr && put(std::optional{*time});
     } else {
         return put(read_as<T>(item));
     }
@@ -187,12 +204,12 @@ void take(std::span<const char> item, std::vector<char> &into)
         return;
     if (const std::optional<map_of_any> fields = read_as<map_of_any>(without_the_kind)) {
         const std::vector<value> held(std::from_range,
-                                      *fields | std::views::values | std::views::transform(value_of));
+                                      *fields | std::views::values | std::views::transform(as_it_came));
         return append_a_record_as_it_came(into, kind, shape_for(*fields), held);
     }
     if (format_of(item) != nullptr)
         throw std::runtime_error{std::format("an item with the tag {} is no record of this format", kind)};
-    append_a_record_as_it_came(into, 0, "[]", std::array{value_of(item_in(item))});
+    append_a_record_as_it_came(into, 0, "[]", std::array{as_it_came(item_in(item))});
 }
 
 owned_value value_in(std::vector<char> item)
@@ -201,17 +218,39 @@ owned_value value_in(std::vector<char> item)
     return {std::move(item), std::move(held)};
 }
 
+std::optional<other_kind> kind_of(bytes item)
+{
+    const std::vector<char> characters(std::from_range, item | std::views::transform([](std::byte each) {
+                                                            return std::to_integer<char>(each);
+                                                        }));
+    any_item whole;
+    const cbor::decode_result read = cbor::structs::decode(characters, whole);
+    if (!read || read.offset != characters.size())
+        return std::nullopt;
+    const value held = as_it_came(whole);
+    const auto *const other = std::get_if<other_item>(&held);
+    return other == nullptr ? std::nullopt : std::optional{other->kind};
+}
+
+owned_value content_of(const other_item &secret)
+{
+    const any_item inside = held_in(read_as<secret_of_any>(secret.item)).content;
+    return value_in(std::vector<char>(std::from_range, std::span<const char>{inside}));
+}
+
 std::vector<std::vector<char>> elements_of(const other_item &list)
 {
     std::vector<std::vector<char>> made;
-    for (const any_item &each : read_as<std::vector<any_item>>(list.item).value())
+    const std::vector<any_item> all = held_in(read_as<std::vector<any_item>>(list.item));
+    for (const any_item &each : all)
         take(each, made.emplace_back());
     return made;
 }
 std::vector<owned_value> values_of(const other_item &list)
 {
     std::vector<owned_value> made;
-    for (const any_item &each : read_as<std::vector<any_item>>(list.item).value())
+    const std::vector<any_item> all = held_in(read_as<std::vector<any_item>>(list.item));
+    for (const any_item &each : all)
         made.push_back(value_in(std::vector<char>(std::from_range, std::span<const char>{each})));
     return made;
 }

@@ -238,27 +238,31 @@ inline void show_as_usual(std::ostream &destination, const items_of_records &ite
             return made;
         }();
         const auto &[path, type, permissions, links, size, user_id, group_id] = all;
-        const auto is_there = []<class T>(const std::optional<owned_value> &one, std::type_identity<T>) {
-            return one && std::holds_alternative<T>(one->held);
+        const auto held_as = []<class T>(const std::optional<owned_value> &one, std::type_identity<T>) {
+            return one ? std::get_if<T>(&one->held) : nullptr;
         };
         constexpr std::type_identity<std::uint64_t> a_number;
-        if (!is_there(path, std::type_identity<bytes>{}) || !is_there(type, std::type_identity<std::string_view>{}) ||
-            !std::ranges::all_of(all | std::views::drop(2),
-                                 [&](const auto &one) { return is_there(one, a_number); }))
+        const auto *const a_path = held_as(path, std::type_identity<bytes>{});
+        const auto *const a_type = held_as(type, std::type_identity<std::string_view>{});
+        const auto *const its_permissions = held_as(permissions, a_number);
+        const auto *const its_links = held_as(links, a_number);
+        const auto *const its_size = held_as(size, a_number);
+        const auto *const its_user = held_as(user_id, a_number);
+        const auto *const its_group = held_as(group_id, a_number);
+        if (a_path == nullptr || a_type == nullptr || its_permissions == nullptr || its_links == nullptr ||
+            its_size == nullptr || its_user == nullptr || its_group == nullptr)
             return show_every_field(destination, items);
         const auto text_or = [&item](const field_name &name, const std::string &other) {
             const std::optional<owned_value> found = name.find_in(item);
             return found ? text_of(found->held) : other;
         };
-        std::string name = text_of(path->held);
+        std::string name = text_of(*a_path);
         if (const std::optional<owned_value> found = target.find_in(item))
             name += " -> " + text_of(found->held);
         const std::optional<owned_value> time = modified.find_in(item);
-        const auto *const changed = time ? std::get_if<time_point>(&time->held) : nullptr;
-        lines.push_back({permissions_as_letters(std::get<std::string_view>(type->held),
-                                                std::get<std::uint64_t>(permissions->held)),
-                         text_of(links->held), text_or(user, text_of(user_id->held)),
-                         text_or(group, text_of(group_id->held)), text_of(size->held),
+        const auto *const changed = held_as(time, std::type_identity<time_point>{});
+        lines.push_back({permissions_as_letters(*a_type, *its_permissions), text_of(*its_links),
+                         text_or(user, text_of(*its_user)), text_or(group, text_of(*its_group)), text_of(*its_size),
                          changed != nullptr ? local_text_of(*changed) : "-", name});
     }
     print_the_table(destination, lines);

@@ -67,9 +67,15 @@ void filter(const arguments &given, record_writer &output)
             std::format("{:?} is no comparison; use eq, ne, lt, le, gt, ge, has or like", given.at(1))};
 
     owned_value memory;
+    // The value means something else for each kind of a field, and it is read once for each.
+    std::optional<std::size_t> kind_of_the_literal;
+    value literal;
     bool a_record_came = false;
     bool the_field_came = false;
     item_reader input{std::cin, plain_text::is_lines};
+    // Any other field of a line needs its record first.
+    if (asks_for_a_part && given.at(0) == "text")
+        input.want_lines_with(given.at(2));
     while (const std::optional<std::span<const char>> item = input.next()) {
         a_record_came = true;
         const std::optional<owned_value> found = name.find_in(*item);
@@ -80,7 +86,10 @@ void filter(const arguments &given, record_writer &output)
         const auto fits = [&] {
             if (pattern)
                 return pattern->fits(field);
-            const value literal = literal_for(field, given.at(2), memory);
+            if (kind_of_the_literal != field.index()) {
+                literal = literal_for(field, given.at(2), memory);
+                kind_of_the_literal = field.index();
+            }
             return asks_for_a_part ? holds(field, literal) : chosen->fits(field, literal);
         };
         if (fits())

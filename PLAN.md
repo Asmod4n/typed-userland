@@ -85,6 +85,12 @@ Open:
 3. `tuql` keeps the input as one block of bytes with the place of each record. Then `where` and `tuql` have to be faster than `grep`, `awk` and `rg`
    (asked for by the owner on 2026-12-31).
 
+Known from the review of the code on 2026-12-31, and not built:
+
+- A path such as `$.size` goes through the notation as text for each record: 190 ms for 20602 files, and 7 ms for `size`.
+- One list of names under two numbers makes equal records different for `uniq`. These tools make it only when two texts have one hash.
+- All names of fields together can take 256 MiB. A log with a new key in each line ends with an error there.
+
 Found by a review of this plan on 2026-12-31, with a trial of its own:
 
 - `at_path` of one field does not check the others, and with a changed table of places it read a field of the next record. So a reader takes the tag,

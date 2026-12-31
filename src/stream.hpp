@@ -32,6 +32,8 @@ namespace typed
 {
 
 inline constexpr std::size_t greatest_size_of_an_item = 1024UZ * 1024UZ;
+/// A record of the tools takes more bytes than the map that it was made of: up to 12 bytes for a field that had 2.
+inline constexpr std::size_t greatest_size_of_a_record = 8UZ * greatest_size_of_an_item;
 inline constexpr std::size_t greatest_size_of_a_text = 256UZ * 1024UZ * 1024UZ;
 inline constexpr std::size_t size_of_a_read = 64UZ * 1024UZ;
 inline constexpr std::string_view blank = " \t\r\n";
@@ -149,6 +151,9 @@ class item_reader
     {
     }
 
+    /// The caller asks for lines with this part only. It is a hint: a record without the part can come too.
+    void want_lines_with(std::string_view part) { wanted_ = part; }
+
     /// Gives the bytes of the next item, or nothing at the end of the input. The bytes are valid until the
     /// next call. An item that has arrived complete is given at once and does not wait for the next one. Only
     /// an array around the whole text is read up to its end first.
@@ -178,8 +183,9 @@ class item_reader
                 if (item.ec != cbor::errc::unexpected_end)
                     throw_for(item, is_of_the_tools(record) ? "holds a record that is not of its format"
                                                             : "is not well-formed CBOR");
-                if (rest.size() >= greatest_size_of_an_item)
-                    throw_for(item, "holds an item larger than 1 MiB");
+                const bool is_a_record = is_of_the_tools(record);
+                if (rest.size() >= (is_a_record ? greatest_size_of_a_record : greatest_size_of_an_item))
+                    throw_for(item, is_a_record ? "holds a record larger than 8 MiB" : "holds an item larger than 1 MiB");
             }
             if (!more_comes()) {
                 if (rest.empty())
@@ -271,7 +277,7 @@ class item_reader
     void read_lines()
     {
         const std::vector<char> first_block = std::exchange(buffer_, {});
-        lines_.emplace().write(buffer_, std::string_view{first_block});
+        lines_.emplace(wanted_).write(buffer_, std::string_view{first_block});
     }
     [[nodiscard]] bool more_lines_come(lines_of_a_text &lines)
     {
@@ -374,6 +380,7 @@ class item_reader
 
     std::istream &source_;
     plain_text other_text_;
+    std::string_view wanted_;
     std::optional<lines_of_a_text> lines_;
     std::vector<char> buffer_;
     /// The last item that did not come from these tools, as they pass it.
