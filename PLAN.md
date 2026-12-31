@@ -29,6 +29,10 @@ All reading and writing of CBOR, EDN and JSON comes from lightning-cbor, branch 
 
 ## Open
 
+- Asked for by the owner on 2026-12-31: a filter that passes the lines of a text that fit, and then takes typed values out of
+  them. The filter knows networks, a range of the clock (06:00 to 16:00), and one day with a range (the 17th of a month, 05:00 to
+  05:15). `cat` and `like` are there. The values in a line need functions of lightning-cbor that read a time and an address from
+  the front of a text; the owner passes this request on.
 - The numbers of the formats (100000 to 109999) and of a secret (1397048146) are numbers for the trial. They are not registered at
   IANA yet.
 - A short name for the program is open.
