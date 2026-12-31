@@ -285,10 +285,9 @@ template <class T> [[nodiscard]] std::optional<T> whole_text_as(std::string_view
         return read->get_sys_time();
     }
     std::istringstream source{std::string{text}};
-    time_point day;
-    if (source >> std::chrono::parse("%F", day) &&
-        source.peek() == std::istringstream::traits_type::eof())
-        return day;
+    std::chrono::sys_days day;
+    if (source >> std::chrono::parse("%F", day) && source.peek() == std::istringstream::traits_type::eof())
+        return time_of(day);
     return std::nullopt;
 }
 

@@ -125,6 +125,14 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
   - Times are in UTC. `time()`, `date()` and every other function of SQLite work, and what they give is a value of SQLite: it has
     numbers and texts only, and there `size * 2 > 'big'` is false and no error. So is `size = name`, two fields of different kinds.
   - A field has one kind in the whole input. A list and a map have the order of their bytes.
+  - In a script, a value goes in as an argument and never into the text: `where "name = ? and size > ?" "$name" 5`. It is a text like
+    `'...'`, and nobody reads it as SQL. In `like ?` a `%` stays a `%` of the pattern.
+  - `ip(text)` is the first address in a text, `clock(text)` the time of the day of its first time, and `day(text)` the day, as the
+    text writes them, with no change of the zone: `cat app.log | where "ip(text) like '192.0.2.0/24' and clock(text) between '06:00' and
+    '16:00'"`. A time is one of RFC 3339, also with a blank in the place of the `T`. The forms of syslog and Apache are not known yet.
+    Where no text has one, that is an error.
+  - A condition can only read the fields of the records: no file, no other table, no change, no loading of code, no function that does
+    more than compute, no recursion, and not more than 64 MiB of memory for SQLite.
 - `where field eq|ne|lt|le|gt|ge|has value`: the value is read as the type of the field. For every other kind of field it
   is EDN, which names the type: `where ip eq "IP'192.0.2.1'"`. `eq` and `ne` take every kind.
 - `where field like pattern`: a pattern as in SQL for a text and a byte string: `%` is any number of characters, `_` is one, and `\`

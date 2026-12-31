@@ -189,7 +189,7 @@ sql_is "5 " "opt is null"
 sql_is "300 " "size * 2 > 100 -- and more"
 sql_is "300 " "length(name) = 3"
 sql_is "" 0
-for wrong in "size > 'big'" "1 = 2 or size > 'big'" "not (size > 'big')" "size between 5 and 'x'" "f = '0.3'" "opt in (7, 8, 9)" "size like '5%'" \
+for wrong in "size > 'big'" "1 = 2 or size > 'big'" "not (size > 'big')" "size between 5 and 'x'" "opt in (7, 8, 9)" "size like '5%'" \
 	"1 or sise > 5" "\"sise\" > 5" "u.n = 'ann'" "rowid > 1" "\"\"" "size > ?" "size > 5 and" "1) order by (size" "1); select (1" "exists(select 1 from r)" \
 	"(select 1 from sqlite_master)" "load_extension('x')" "count(*) > 1" "name like 'f%' escape 'x'"; do sql_fault "$wrong"; done
 sql_is "300 " "cast(size as text) like '3%'"
@@ -199,6 +199,43 @@ sql_is "300 " "((size > 9)) and (name > 'A')"
 for wrong in "1) union all select (1" "1)) union all select ((1" "1))) union all select (((1" "1), (2" "name = x'66697665'" "ip = '192.0.2.0/24'"; do sql_fault "$wrong"; done
 { echo '{"n": "mmmm", "g": 0}'; yes '{"n": "zz", "g": 0}' | head -n 9000; for n in aaaa bbbb cccc mmmm yyyy; do echo "{\"n\": \"$n\", \"g\": 1}"; done; } >"$work/late"
 is "sql: a list that is first needed late" 5 "$("$bin/where" "g = 1 and n in ('aaaa', 'bbbb', 'cccc', 'mmmm', 'yyyy')" <"$work/late" | "$bin/wc" | "$bin/show" records | cells)"
+cat >"$work/app.log" <<'LOG'
+2026-12-17 05:00:00,250 INFO 192.0.2.5 login (ann)
+2026-12-17T05:15:00Z ERROR from 198.51.100.1:443 std::bad_alloc 1.2.3.4.5
+2026-12-17 23:30:00+01:00 WARN [2001:db8::1]:80 it's late
+no time and 192.0.2.256 is no address
+LOG
+in_the_log() { "$bin/cat" "$work/app.log" | "$bin/where" "$@" | "$bin/show" number | cells | tr '\n' ' '; }
+while IFS='|' read -r expected condition; do is "log: $condition" "$expected" "$(in_the_log "$condition")"; done <<'END'
+1 |ip(text) like '192.0.2.0/24'
+1 2 |ip(text) like '0.0.0.0/0'
+3 |ip(text) = '2001:db8::1'
+4 |ip(text) is null
+1 2 |clock(text) between '05:00' and '05:15:00'
+2 |clock(text) = '05:15:00'
+1 |clock(text) = '05:00:00.25'
+3 |day(text) = '2026-12-17' and clock(text) > '20:00'
+1 2 |clock(text) between '05:00' and '16:00' and text not like '%WARN%'
+END
+fault "log: no text has an address" "$bin/where" "ip(s) = '1.2.3.4'" <<'END'
+{"s": "nothing"}
+END
+arg() { "$bin/where" "$@" <"$work/sql.edn" | "$bin/show" size | cells | tr '\n' ' '; }
+is "sql: arguments" "5 " "$(arg "name = ? and size < ?" five 6)"
+is "sql: an argument is never SQL" "" "$(arg "name = ?" "five' or '1' = '1")"
+is "sql: an argument for a fraction" "5 " "$(arg "f > ?" 0.7)"
+is "sql: three words where the middle one is data" "" "$(arg "name = ? and tx = ?" eq z)"
+is "sql: arguments beside EDN" "5 " "$(arg "ip = IP'192.0.2.5' and name = ? and ip like IP'192.0.2.0/24' and size = ?" five 5)"
+is "sql: a ? in a text" "" "$(arg "name = 'what?'")"
+for f in "f = '1.5'" "f > '1.4' and f < '1.6'"; do is "sql: $f" "5 " "$(arg "$f")"; done
+is "sql: a word of SQL is no other spelling" 1 "$(printf '{"a": 1, "A": 2, "N": 3}' | "$bin/where" "a = 1 AND 'N' = 'N'" 2>/dev/null | "$bin/wc" | "$bin/show" records | cells)"
+fault "sql: an argument too few" "$bin/where" "name = ? and size = ?" five <"$work/sql.edn"
+fault "sql: an argument too many" "$bin/where" "name = ?" five 6 <"$work/sql.edn"
+for wrong in "fts3_tokenizer('a')" "length(zeroblob(900000000)) > 5" "sqlite_version() > '3'" "randomblob(5) = 1" "name = ?1" "f in (1, 2, 3)" \
+	"ip = IP'192.0.2.0/24'" "ip = [1]" "ip = {\"a\": 1}" "ip = '[1]'" "IP'192.0.2.5' in (ip, ip)" "+size > h'35'" "date(name) = DT'2026-12-17T05:00:00Z'" "IP'1.2.3.4' = IP'1.2.3.4'" \
+	"coalesce(ip, IP'1.2.3.4') = 'x'" "opt in (IP'192.0.2.9', IP'192.0.2.8', IP'192.0.2.7')" "size in (with recursive c(x) as (select 1 union all select x + 1 from c) select x from c)"; do sql_fault "$wrong"; done
+fault "a day that nanoseconds cannot count" "$bin/where" "modified < '9999-12-31'" <"$work/seq"
+fault "a day that nanoseconds cannot count, with three words" "$bin/where" modified gt 1600-01-01 <"$work/seq"
 cat >"$work/values.edn" <<'EDN'
 {"n": 1, "ip": IP'192.0.2.5', "d": h'ff01', "l": [1, [2, "]"]], "t": DT'2026-12-17T05:00:00Z', "m": {"b": 2, "a": 1}, "s": "it's", "w": "192.0.2.5", "z": h'', "o": "ann"}
 {"n": 2, "ip": IP'2001:db8::1', "d": h'00', "l": [], "t": 0("2026-12-18T05:00:00+01:00"), "m": {}, "s": "h'ff01'", "w": "x", "z": h'41', "o": h'616e6e'}

@@ -41,8 +41,8 @@ bool holds(const value &field, const value &part)
 
 void filter(const arguments &given, record_writer &output)
 {
-    if (given.size() == 1)
-        return pass_the_records_that_fit(std::string{given.front()}, std::cin,
+    if (given.size() == 1 || (!given.empty() && takes_arguments(given.front())))
+        return pass_the_records_that_fit(std::string{given.front()}, std::span{given}.subspan(1), std::cin,
                                          [&output](std::span<const char> item) { output.write(item); });
     if (given.size() != 3)
         throw std::invalid_argument{

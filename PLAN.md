@@ -23,7 +23,7 @@ Rewrite the command line tools that a person needs all the time, so that they pa
 
 ## What lightning-cbor does here
 
-All reading and writing of CBOR, EDN and JSON comes from lightning-cbor, branch `dev`. The last check ran with commit bfa9279. Nothing in that repository was changed.
+All reading and writing of CBOR, EDN and JSON comes from lightning-cbor, branch `dev`. The last check ran with commit 5653011. Nothing in that repository was changed.
 
 `cbor::data_item` holds an item of any kind, also a key. No code here names `cbor::detail`.
 
@@ -37,6 +37,11 @@ No grammar of our own is built. A value can stand in EDN everywhere (asked for b
 over the SQL, the library reads the value, and SQLite gets a parameter in its place. Nothing is stored in SQLite, and the kinds of CBOR decide a comparison, because SQLite has only five.
 
 ## Open
+
+- Asked for by the owner on 2026-12-31: a tool for `select`, which chooses the fields at the start of a pipe, beside `where` and `show`. It only
+  reads. There is no file of settings. `select` is a word of bash itself, so `ps | select ...` is an error of the shell, and the
+  name is open. The first version needs no `order by`, because `sort` does it: a sort in SQLite compares after the record is gone,
+  and it can write files.
 
 - Asked for by the owner on 2026-12-31: a filter that passes the lines of a text that fit, and then takes typed values out of
   them. The filter knows networks, a range of the clock (06:00 to 16:00), and one day with a range (the 17th of a month, 05:00 to
