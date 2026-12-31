@@ -6,6 +6,8 @@
 
 #include <simdutf.h>
 
+#include <cerrno>
+#include <fstream>
 #include <map>
 
 namespace typed
@@ -111,6 +113,33 @@ class file_writer
     known_names groups_{name_of_the_group};
     unread_files unread_;
 };
+
+/// Opens a file for its bytes. A folder is an error here and not at the first read, which has no words for it.
+[[nodiscard]] inline std::ifstream opened(const std::string &path)
+{
+    if (std::filesystem::is_directory(path))
+        throw std::system_error{std::make_error_code(std::errc::is_a_directory), path};
+    std::ifstream file{path, std::ios::binary};
+    if (!file)
+        throw std::system_error{errno, std::generic_category(), path};
+    return file;
+}
+
+/// Does the work for each file. One that cannot be read is an error record, and the others go on.
+template <class Work>
+void for_each_file(std::string_view tool, const arguments &files, const Work &work)
+{
+    unread_files unread;
+    for (const std::string_view file : files) {
+        const std::string path{file};
+        try {
+            work(path);
+        } catch (const std::system_error &error) {
+            unread.add(tool, path, error.code());
+        }
+    }
+    unread.finish();
+}
 
 /// Calls `entry` for the root and for each file below it, and `end_of_a_folder` behind the last file of each
 /// folder. It follows no link. `failed` gets each folder that cannot be read.

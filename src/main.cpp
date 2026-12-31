@@ -13,6 +13,7 @@ struct tool {
 };
 
 constexpr std::array every_tool{
+    tool{"cat", tools::cat},
     tool{"cut", tools::cut},
     tool{"df", tools::df},
     tool{"du", tools::du},

@@ -20,7 +20,7 @@ add_library(platform STATIC src/platform.cpp)
 target_compile_definitions(platform PRIVATE ORIGINAL_TOOLS_DIR="${ORIGINAL_TOOLS_DIR}"
                                             ORIGINAL_ADMIN_TOOLS_DIR="${ORIGINAL_ADMIN_TOOLS_DIR}")
 set(SECRETS_FILE "${CMAKE_CURRENT_BINARY_DIR}/secrets.cbor" CACHE PATH "The list of the secrets, which an own package can bring")
-set(TOOLS cut df du env find head id ls printenv ps show shuf sort stat tac tail uname uniq values wc where who
+set(TOOLS cat cut df du env find head id ls printenv ps show shuf sort stat tac tail uname uniq values wc where who
           date free git lsmod lsof lspci lsusb ss uptime vmstat)
 list(TRANSFORM TOOLS REPLACE "(.+)" "src/\\1.cpp" OUTPUT_VARIABLE SOURCES)
 # These read SYSTEM_ROOT, and the tests have a program of their own with another one.

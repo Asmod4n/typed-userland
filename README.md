@@ -84,6 +84,8 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
 - `ls [folder]`: every entry with every field, always. The receiver chooses. The fields are `name` (bytes), `type`,
   `hidden`, `permissions` (a number), `user`, `group`, `user_id`, `group_id`, `size`, `allocated`, `links`, `inode`,
   `device`, `modified`, `accessed`, `changed`, `created` and `target` (of a link).
+- `cat file...`: every line of every file, with `path`, `number` and `text`. A search is `cat file | where text has word`. A text that
+  is no UTF-8 is a byte string, and a line of more than 960 KiB is an error. With no file it is the original, which passes bytes.
 - `df`: every mount, with `source`, `target`, `type`, `size`, `used`, `available` (bytes), `used_percent`, `inodes`,
   `inodes_used`, `inodes_available` and `inodes_used_percent`.
 - `ps`: every process, from `/proc`. `src/records.hpp` lists the fields: names and arguments, users and groups, times, memory,

@@ -202,6 +202,13 @@ struct count_of_a_file {
     std::uint64_t bytes;
 };
 
+/// cat. The text has no end of a line in it.
+struct line_of_a_file {
+    typed::bytes path;
+    std::uint64_t number;
+    text_or_bytes text;
+};
+
 /// date
 struct time {
     time_point time;
@@ -391,5 +398,6 @@ CBOR_DEFINE_TYPE(typed::records::kernel_module, 103601);
 CBOR_DEFINE_TYPE(typed::records::pci_device, 103701);
 CBOR_DEFINE_TYPE(typed::records::usb_device, 103801);
 CBOR_DEFINE_TYPE(typed::records::open_file, 103901);
+CBOR_DEFINE_TYPE(typed::records::line_of_a_file, 104001);
 
 #endif

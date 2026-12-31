@@ -340,6 +340,24 @@ is "cut takes the tag off" "" "$("$bin/stat" "$work/d/five" | "$bin/cut" size | 
 is "an error has its tag" "100101( " "$("$bin/ls" /not/there 2>&1 >/dev/null | tags)"
 is "a key that is no name, behind a tag" "5 " "$(printf '100201({7: 5})' | "$bin/values" 7 | tr '\0' ' ')"
 
+# The lines of a file
+lines() { "$bin/cat" "$@" | "$bin/values" number text | tr '\0' '|'; }
+printf 'one\n\ntwo\r\nlast' >"$work/some"; printf '\n' >"$work/blank"; printf 'a\000b\ncaf\351\n' >"$work/strange"
+is "cat: number and text" "1|one|2||3|two$(printf '\r')|4|last|1||" "$(lines "$work/some" "$work/empty-is-missing" "$work/blank" 2>/dev/null)"
+is "cat of an empty file" 'd9d9f7f7' "$("$bin/cat" "$work/d/empty" | od -An -tx1 | tr -d ' \n')"
+is "cat: a zero, and a line that is no UTF-8" '"a\u{0}b" "caf\x{e9}" ' "$("$bin/cat" "$work/strange" | "$bin/show" text | cells | tr '\n' ' ')"
+is "cat: every line of a file of source" "$(/usr/bin/cat "$0")" "$("$bin/cat" "$0" | "$bin/values" text | tr '\0' '\n')"
+is "cat: a search" "$(/usr/bin/grep -nF 'tag stands' "$0" | cut -d: -f1)" "$("$bin/cat" "$0" | "$bin/where" text has 'tag stands' | "$bin/values" number | tr '\0' '\n')"
+longest=983040
+long() { head -c "$1" /dev/zero | tr '\0' a; }
+{ long $longest; printf '\nnext\n'; long $longest; } >"$work/longest"; { long $((longest + 1)); printf '\nnext\n'; } >"$work/longer"; long $((longest + 1)) >"$work/longer-end"
+is "cat: a receiver reads the longest line" "3" "$("$bin/cat" "$work/longest" | "$bin/where" number gt 0 | "$bin/wc" | "$bin/show" records | cells)"
+for f in "$work/longer" "$work/longer-end" /dev/zero "$work/d" /not/there; do
+	"$bin/cat" "$work/blank" "$f" "$work/blank" >"$work/lines" 2>"$work/err"; is "cat: the exit code, and the other files come: $(basename "$f")" "2 2" "$? $("$bin/wc" <"$work/lines" | "$bin/show" records | cells)"; head -n 1 "$work/err"
+done
+is "cat with no file is the original" "$(od -An -tx1 "$work/strange")" "$("$bin/cat" <"$work/strange" | od -An -tx1)"
+is "cat with an option is the original" "$(/usr/bin/cat -n "$work/some")" "$("$bin/cat" -n "$work/some")"
+
 # Open files, and the counters of the system
 /usr/bin/sleep 60 <"$work/d/five" 7>>"$work/log" 8<>"$work/log" & reader=$!
 sleep 0.1
