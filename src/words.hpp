@@ -11,11 +11,22 @@
 namespace typed
 {
 
+/// The table of the records that come out of the pipe.
+inline constexpr std::string_view name_of_the_input = "stdin";
+
 struct sql_of_words {
     /// SQL with a `?` in the place of each value.
     std::string text;
     std::vector<std::string_view> values;
 };
+
+/// `SELECT` and `select` are one word. `word` is in small letters.
+[[nodiscard]] bool is_the_word(std::string_view given, std::string_view word);
+
+/// Whether a statement of tuql can start with the word. `select *` stands in front of one that starts with
+/// `from`, `where`, `order` or `limit`.
+[[nodiscard]] bool starts_with_a_select(std::string_view word);
+[[nodiscard]] bool starts_behind_the_select(std::string_view word);
 
 enum class words { of_a_statement, of_a_condition };
 

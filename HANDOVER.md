@@ -21,7 +21,7 @@ Do not put `build` into PATH for the tests: they use the plain `tail`, `sort` an
 
 ## State
 
-The program builds with GCC 16.0.1 and lightning-cbor 5653011, and 512 of 512 tests are green in the build `Release`. There are tests
+The program builds with GCC 16.0.1 and lightning-cbor 5653011, and 527 of 527 tests are green in the build `Release`. There are tests
 for the tags of the formats, and for `lsof`, `vmstat`, `lspci`, `lsusb` and `lsmod`. For the last three, the build makes a second program,
 `typed-userland-with-test-system`, which reads the folder `test-system` of the build in the place of `/sys`.
 

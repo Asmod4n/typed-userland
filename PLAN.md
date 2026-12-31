@@ -45,7 +45,8 @@ over the SQL, the library reads the value, and SQLite gets a parameter in its pl
   `ps | { ls; cat; }` the reader changes. A program that wants text would get CBOR. Not built; the owner decides.
 - `where` is a word of zsh, tcsh and Nushell too: `ps | where ...` does not reach this program there. `tuql` is free in every shell that was looked at.
   `query` was not, because Nushell 0.118 has it.
-- `tuql` reads no input from a pipe yet, and a join has no index.
+- A join of `tuql` has no index.
+- `tuql` holds the whole input in memory (256 MiB). `where` does not, so it stays for long streams.
 - Asked for by the owner on 2026-12-31: a filter that passes the lines of a text that fit, and then takes typed values out of
   them. The filter knows networks, a range of the clock (06:00 to 16:00), and one day with a range (the 17th of a month, 05:00 to
   05:15). `like`, `ip()`, `clock()` and `day()` are there and work on every field that is a text. A plain text goes

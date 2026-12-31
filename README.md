@@ -86,6 +86,10 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
   `device`, `modified`, `accessed`, `changed`, `created` and `target` (of a link).
 - `tuql`: a whole `select` of SQL (Typed Userland Query Language), which SQLite reads. Each table is a tool, and `tuql` starts it itself:
   `tuql select name, resident from ps where user = root order by resident desc limit 5`.
+  - Behind a pipe, leave `from` out: `ps | tuql select name, resident where user = root order by resident desc limit 5`, and
+    `ps | tuql 'select user, count(*) as n group by user'`. The lines of a text come in with `<`. For a join, the input has the name `stdin`:
+    `ps | tuql select stdin.name, target from stdin join lsof on stdin.id = lsof.process`. A statement that starts with `from`, `where`, `order` or
+    `limit` gets a `select *` in front. In a `while read` loop, a `tuql` with no `from` reads the input of the loop, as every filter does.
   - A command with arguments stands as it is where there are no quotes: `tuql select author from git log -n 20`. In one text of SQL it is
     `run('git log -n 20')`. A name of a file with a blank in it does not go in yet.
   - `join`, `group by`, `with` and the functions of SQLite work: `tuql 'select user, count(*) as n from ps group by user'`. `all` stands for `*`,

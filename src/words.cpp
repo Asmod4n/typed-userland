@@ -28,12 +28,6 @@ constexpr auto comparisons = std::to_array<comparison_in_a_shell>(
 constexpr auto words_behind_a_table = std::to_array<std::string_view>(
     {"as", "join", "left", "inner", "cross", "on", "where", "group", "order", "having", "limit"});
 
-bool is_the_word(std::string_view given, std::string_view word)
-{
-    const auto small = [](char each) { return std::tolower(each, std::locale::classic()); };
-    return std::ranges::equal(given, word, {}, small);
-}
-
 class translator
 {
   public:
@@ -166,7 +160,8 @@ class translator
             command += std::format(" {}", take());
         if (command.contains('\''))
             throw std::invalid_argument{"a command has no quote in it here"};
-        add(std::format("run('{}')", command));
+        // The input is no command.
+        add(command == name_of_the_input ? command : std::format("run('{}')", command));
         if (command != tool && (rest_.empty() || !is_the_word(rest_.front(), "as"))) {
             add("as");
             name(tool);
@@ -180,6 +175,23 @@ class translator
 };
 
 } // namespace
+
+bool is_the_word(std::string_view given, std::string_view word)
+{
+    const auto small = [](char each) { return std::tolower(each, std::locale::classic()); };
+    return std::ranges::equal(given, word, {}, small);
+}
+
+bool starts_with_a_select(std::string_view word)
+{
+    return is_the_word(word, "select") || is_the_word(word, "with");
+}
+
+bool starts_behind_the_select(std::string_view word)
+{
+    constexpr auto known = std::to_array<std::string_view>({"from", "where", "order", "limit"});
+    return std::ranges::any_of(known, [word](std::string_view each) { return is_the_word(word, each); });
+}
 
 sql_of_words sql_from_words(std::span<const std::string_view> given, words of)
 {

@@ -10,12 +10,14 @@
 #include "source.hpp"
 #include "stream.hpp"
 #include "table.hpp"
+#include "words.hpp"
 
 #include <sqlite3.h>
 
 #include <cmath>
 #include <deque>
 #include <exception>
+#include <iostream>
 #include <list>
 #include <locale>
 #include <map>
@@ -828,15 +830,16 @@ class source
         const std::vector<std::string> words = words_of_an_allowed_command(command_);
         running_original tool{words};
         item_reader input{tool.output()};
-        while (const std::optional<std::span<const char>> item = input.next()) {
-            if (item->size() > room)
-                throw std::runtime_error{"the tables of the statement hold more than 256 MiB"};
-            room -= item->size();
-            items_.emplace_back(std::from_range, *item);
-        }
+        take_all_of(input, room);
         tool.finish();
-        for (const std::vector<char> &item : items_)
-            learn_the_fields_of(item);
+        learn_the_fields();
+    }
+    /// The records of the pipe, or the lines of a text.
+    source(std::istream &from, std::size_t &room) : table_{name_of_the_input}, command_{"the input"}
+    {
+        item_reader input{from, plain_text::is_lines};
+        take_all_of(input, room);
+        learn_the_fields();
     }
     source(const source &) = delete;
     source &operator=(const source &) = delete;
@@ -863,6 +866,20 @@ class source
     }
 
   private:
+    void take_all_of(item_reader &input, std::size_t &room)
+    {
+        while (const std::optional<std::span<const char>> item = input.next()) {
+            if (item->size() > room)
+                throw std::runtime_error{"the tables of the statement hold more than 256 MiB"};
+            room -= item->size();
+            items_.emplace_back(std::from_range, *item);
+        }
+    }
+    void learn_the_fields()
+    {
+        for (const std::vector<char> &item : items_)
+            learn_the_fields_of(item);
+    }
     void learn_the_fields_of(std::span<const char> item)
     {
         const std::optional<record> fields = read_as<record>(without_the_format(item));
@@ -1114,6 +1131,10 @@ struct scanned_condition {
     /// The commands of `run`. SQL has a name with the place in this list for each, because SQLite takes
     /// `ls /A` and `ls /a` as one name.
     std::vector<std::string> commands;
+    /// Outside of every bracket: whether a `from` stands there, and where the first word behind its place
+    /// does.
+    bool has_a_from = false;
+    std::optional<std::size_t> behind_the_from = std::nullopt;
 };
 
 std::string name_of_a_command(std::ptrdiff_t place)
@@ -1150,6 +1171,19 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
                std::bit_cast<signed char>(each) < 0;
     };
     scanned_condition made;
+    int open_brackets = 0;
+    const auto look_for_the_from = [&](std::string_view word) {
+        constexpr auto behind =
+            std::to_array<std::string_view>({"where", "group", "having", "window", "order", "limit"});
+        if (open_brackets != 0)
+            return;
+        if (is_the_word(word, "from"))
+            made.has_a_from = true;
+        else if (!made.behind_the_from && std::ranges::any_of(behind, [word](std::string_view each) {
+                     return is_the_word(word, each);
+                 }))
+            made.behind_the_from = made.text.size();
+    };
     const auto pass = [&](std::size_t count) {
         made.text += rest.substr(0, count);
         rest = rest.substr(std::ranges::min(count, rest.size()));
@@ -1217,6 +1251,7 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
             // `like'a%'` is SQL, and the library knows no value that starts so.
             if (!(behind.starts_with(is_a_number ? '(' : '\'') && take_a_value())) {
                 made.words.emplace_back(word);
+                look_for_the_from(word);
                 pass(word.size());
             }
         } else if (first == '?' && (rest.size() == 1 || !is_of_a_word(rest.at(1)))) {
@@ -1226,6 +1261,10 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
             throw std::invalid_argument{
                 std::format("a value from an argument is one ? and nothing else, not {}", rest)};
         } else {
+            if (first == '(')
+                ++open_brackets;
+            else if (first == ')')
+                --open_brackets;
             pass(1);
         }
     }
@@ -1538,6 +1577,10 @@ statement prepared_with_its_sources(const database &open, const std::string &tex
             std::string name = fault.substr(no_table.size());
             if (is_a_source(name))
                 expect_ok(open, result);
+            if (name == name_of_the_input) {
+                declare(sources().all.emplace_back(std::cin, sources().room));
+                continue;
+            }
             const auto place = std::ranges::find(
                 std::views::iota(std::ptrdiff_t{0}, std::ranges::ssize(commands)), name, name_of_a_command);
             // Two words in a name of a table are no command: `run` says what one is.
@@ -1688,15 +1731,18 @@ void give_the_answer(const std::string &statement_in_sql, std::span<const std::s
                                              compare_the_meaning<meaning_as_a_time>));
     expect_ok(open, sqlite3_create_collation(open.get(), "typed_address", flags, nullptr,
                                              compare_the_meaning<meaning_as_an_address>));
-    const scanned_condition in_sql = scan(statement_in_sql, table().constants());
+    scanned_condition in_sql = scan(statement_in_sql, table().constants());
     expect_an_argument_for_each_mark(in_sql, arguments.size());
     // Nothing starts for a text that is no question.
-    constexpr auto starts = std::to_array<std::string_view>({"select", "with"});
-    const auto small = [](char each) { return std::tolower(each, std::locale::classic()); };
-    if (in_sql.words.empty() || std::ranges::none_of(starts, [&](std::string_view word) {
-            return std::ranges::equal(word, in_sql.words.front(), {}, {}, small);
-        }))
+    const std::string_view first = in_sql.words.empty() ? std::string_view{} : in_sql.words.front();
+    const bool needs_a_select = starts_behind_the_select(first);
+    if (!needs_a_select && !starts_with_a_select(first))
         throw std::invalid_argument{"tuql takes a select and nothing else"};
+    if (!in_sql.has_a_from)
+        in_sql.text.insert(in_sql.behind_the_from.value_or(in_sql.text.size()),
+                           std::format("\nfrom {} ", name_of_the_input));
+    if (needs_a_select)
+        in_sql.text.insert(0, "select * ");
 
     std::vector<std::string> bound;
     const auto constants = table().constants().values();
@@ -1720,8 +1766,7 @@ void give_the_answer(const std::string &statement_in_sql, std::span<const std::s
     // Behind `union`, a field comes from several places, and SQLite names only the first one.
     constexpr auto several = std::to_array<std::string_view>({"union", "intersect", "except"});
     const bool has_one_origin = std::ranges::none_of(in_sql.words, [&](const std::string &word) {
-        return std::ranges::any_of(
-            several, [&](std::string_view each) { return std::ranges::equal(word, each, {}, small); });
+        return std::ranges::any_of(several, [&](std::string_view each) { return is_the_word(word, each); });
     });
 
     std::vector<std::vector<char>> keys;

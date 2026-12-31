@@ -554,7 +554,7 @@ is "tuql: union has no kind of the first one" '{"a": 0} {"a": 1} ' "$(ask "selec
 is "tuql: a full join" '{"n": 5} ' "$(ask "select count(*) as n from run('ls $work/t') as a full join run('ls $work/T') as b on a.name = b.name")"
 is "tuql: a time beside a function" "{\"name\": 'other'} " "$(ask "select name from run('ls $work/T') group by name having max(modified) collate typed_time > '2026-12-17T05:00:05Z' and size = 2")"
 cd "$work/t"
-while IFS= read -r wrong; do fault "tuql refuses: $wrong" "$bin/tuql" "$wrong"; done <<'END'
+while IFS= read -r wrong; do fault "tuql refuses: $wrong" "$bin/tuql" "$wrong" </dev/null; done <<'END'
 attach 'x' as x
 vacuum into 'x'
 pragma temp_store
@@ -607,6 +607,23 @@ END
 for wrong in "limit 1 union select 1" "order by id;" "where id"; do fault "tuql refuses with no quotes: $wrong" "$bin/tuql" select id from ps limit "$wrong"; done
 fault "tuql: nan is no number" "$bin/tuql" select id from ps where id lt nan
 fault "tuql: in needs a blank" "$bin/tuql" select id from ps where user in root,daemon
+raw() { "$bin/show" --raw | sed 's/^55799(\(.*\))$/\1/' | tr '\n' ' '; }
+is "tuql: a pipe" "{\"name\": 'five', \"size\": 5} " "$("$bin/ls" "$work/t" | "$bin/tuql" select name, size where type = file and size gt 1 | raw)"
+is "tuql: a pipe and one text" "{\"type\": \"file\", \"n\": 2} " "$("$bin/ls" "$work/t" | "$bin/tuql" "select type, count(*) as n group by type having n > 1" | raw)"
+is "tuql: a pipe with no clause" '{"n": 3} ' "$("$bin/ls" "$work/t" | "$bin/tuql" "select count(*) as n -- all" | raw)"
+is "tuql: a pipe with no select" "five one " "$("$bin/ls" "$work/t" | "$bin/tuql" where type = file order by size desc | "$bin/show" name | cells | tr '\n' ' ')"
+is "tuql: a pipe with a from in a bracket" '{"n": 1} ' "$("$bin/ls" "$work/t" | "$bin/tuql" "select count(*) as n where inode in (select inode from run('stat $work/t/five'))" | raw)"
+is "tuql: a pipe in a join" "{\"name\": 'five', \"type\": \"file\"} " "$("$bin/ls" "$work/t" | "$bin/tuql" select a.name, b.type from stdin as a join stat "$work/t/five" as b on a.inode = b.inode | raw)"
+is "tuql: a pipe two times" '{"n": 9} ' "$("$bin/ls" "$work/t" | "$bin/tuql" "select count(*) as n from stdin as a, stdin as b" | raw)"
+is "tuql: two of them in a row" '{"name": '"'one'"'} ' "$("$bin/ls" "$work/t" | "$bin/tuql" select name, size where type = file | "$bin/tuql" select name order by size limit 1 | raw)"
+is "tuql: the lines of a text" '{"text": "b"} ' "$(printf 'b\na\n' | "$bin/tuql" select text order by text desc limit 1 | raw)"
+is "tuql: a pipe with no records" "undefined " "$("$bin/ls" "$work/t" | "$bin/where" size gt 100 | "$bin/tuql" select name where size gt 1 | raw)"
+is "tuql: a source of the statement leaves the pipe alone" '{"n": 3} ' "$("$bin/ls" "$work/t" | "$bin/tuql" "select count(*) as n from uname, stdin" | raw)"
+"$bin/ls" "$work/t" >"$work/u/records"
+fault "tuql: a field that the pipe does not have" sh -c '"$1/tuql" select nme <"$2"' sh "$bin" "$work/u/records"
+fault "tuql: a second statement behind a pipe" sh -c '"$1/tuql" "select name; select size" <"$2"' sh "$bin" "$work/u/records"
+fault "tuql: the pipe is no command" "$bin/tuql" "select * from run(stdin)"
+fault "tuql: a pipe that holds an error" sh -c '"$1/ls" /not/there 2>&1 | "$1/tuql" select name' sh "$bin"
 fault "tuql: the command is no value of an argument" "$bin/tuql" "select * from run(?)" ps
 fault "tuql: a number beside an expression" "$bin/tuql" "select id from ps where length(name) > ?" 5
 fault "tuql: a file that git would write" "$bin/tuql" select author from git log --output=x
