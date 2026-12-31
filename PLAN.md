@@ -27,6 +27,11 @@ All reading and writing of CBOR, EDN and JSON comes from lightning-cbor, branch 
 
 `cbor::data_item` holds an item of any kind, also a key. No code here names `cbor::detail`.
 
+## `where` is the one filter
+
+The owner decided on 2026-12-31: `grep` is not touched, also not with the switch. `where` does all of it: a text, a pattern, a network of
+addresses, a range of the clock and a day of the calendar.
+
 ## Open
 
 - Asked for by the owner on 2026-12-31: a filter that passes the lines of a text that fit, and then takes typed values out of
