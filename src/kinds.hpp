@@ -36,14 +36,15 @@ inline constexpr std::array every_kind{
 };
 
 /// The bytes of a tag of this list, as they stand before the record.
-using head_of_a_format = std::array<char, 5>;
+inline constexpr std::size_t size_of_a_head = 5;
+using head_of_a_format = std::array<char, size_of_a_head>;
 
 /// The head for each line of the list, from the encoder of the library.
 inline constexpr auto every_head = []<std::size_t... I>(std::index_sequence<I...>) {
     constexpr auto head = []<std::size_t Place>() {
-        std::array<char, std::tuple_size_v<head_of_a_format> + 1> item{};
+        std::array<char, size_of_a_head + 1> item{};
         const cbor::encode_result written =
-            cbor::structs::encode(item, cbor::tagged_item<std::nullptr_t, every_kind[Place].tag>{});
+            cbor::structs::encode(item, cbor::tagged_item<std::nullptr_t, every_kind.at(Place).tag>{});
         if (!written)
             throw std::logic_error{"a tag of the list does not take 5 bytes"};
         head_of_a_format made{};
@@ -59,7 +60,7 @@ inline constexpr auto every_head = []<std::size_t... I>(std::index_sequence<I...
 {
     const bool has_one = std::ranges::any_of(
         every_head, [item](const head_of_a_format &head) { return std::ranges::starts_with(item, head); });
-    return has_one ? item.subspan(std::tuple_size_v<head_of_a_format>) : item;
+    return has_one ? item.subspan(size_of_a_head) : item;
 }
 
 } // namespace typed

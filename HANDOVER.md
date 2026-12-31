@@ -33,7 +33,7 @@ all records. It now goes out as a byte string. The check is `simdutf::validate_u
 1. `ps` was measured: 5.1 ms for 84 processes and 157 threads. A search with `cat big.log | where text has word` in 200000 lines (15 MB)
    takes about 40 ms, and `grep -nF` takes 3 ms. Most of it is the work of `where` for each record. A search in the whole block before a
    record is made, as in ripgrep, took 8 ms in a trial.
-2. Run clang-tidy (`.clang-tidy`) and the check with Safe C++ (`safec++ -fsyntax-only`, see `test/safe_cxx.sh` in lightning-cbor).
+2. clang-tidy 23 finds no fault (`test/clang_tidy.sh`). Run the check with Safe C++ (`safec++ -fsyntax-only`, see `test/safe_cxx.sh` in lightning-cbor).
 3. The session works with these tools itself. What it needs often and what has no typed tool yet comes next.
 
 ## Rules of the owner that decide most questions

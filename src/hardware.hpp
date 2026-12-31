@@ -27,7 +27,8 @@ namespace typed
     std::string_view digits{text};
     if (digits.starts_with("0x"))
         digits.remove_prefix(2);
-    return number_from<std::uint32_t>(digits, 16);
+    constexpr int base = 16;
+    return number_from<std::uint32_t>(digits, base);
 }
 
 /// The names in a list of the hwdata project. A vendor is a line `8086  Intel`, and each of its devices is a

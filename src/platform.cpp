@@ -75,6 +75,11 @@ std::optional<time_of_a_file> time_from(const struct statx &file, unsigned int i
 
 } // namespace
 
+device_parts parts_of_the_device(std::uint32_t device) noexcept
+{
+    return {major(device), minor(device)};
+}
+
 file_status status_of(const std::filesystem::path &file)
 {
     struct statx found{};

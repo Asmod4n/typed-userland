@@ -64,28 +64,20 @@ std::string_view word_for_the_state(std::string_view letter)
 /// The numbers of sched(7) and of include/uapi/linux/sched.h.
 std::string_view word_for_the_scheduling(std::int64_t number)
 {
-    switch (number) {
-    case 0:
-        return "other";
-    case 1:
-        return "first in, first out";
-    case 2:
-        return "round robin";
-    case 3:
-        return "batch";
-    case 5:
-        return "idle";
-    case 6:
-        return "deadline";
-    case 7:
-        return "extended";
-    default:
-        return "unknown";
-    }
+    constexpr std::array known{
+        std::pair{0, "other"},       std::pair{1, "first in, first out"},
+        std::pair{2, "round robin"}, std::pair{3, "batch"},
+        std::pair{5, "idle"},        std::pair{6, "deadline"},
+        std::pair{7, "extended"},
+    };
+    for (const auto &[each, word] : known)
+        if (number == each)
+            return word;
+    return "unknown";
 }
 
 /// The name under /dev of the terminal with this number of a device (proc_pid_stat(5), tty_nr).
-std::optional<std::string> name_of_the_terminal(std::int64_t number)
+std::optional<std::string> name_of_the_terminal(std::uint32_t number)
 {
     constexpr std::int64_t major_of_a_console = 4;
     constexpr std::int64_t first_minor_of_a_serial_line = 64;
@@ -94,8 +86,7 @@ std::optional<std::string> name_of_the_terminal(std::int64_t number)
     constexpr std::int64_t minors_of_a_major = 256;
     if (number == 0)
         return std::nullopt;
-    const std::int64_t major = (number >> 8) & 0xfff;
-    const std::int64_t minor = (number & 0xff) | ((number >> 12) & 0xfff00);
+    const auto [major, minor] = parts_of_the_device(number);
     if (major >= first_major_of_a_pseudo_terminal && major <= last_major_of_a_pseudo_terminal)
         return std::format("pts/{}", (major - first_major_of_a_pseudo_terminal) * minors_of_a_major + minor);
     if (major == major_of_a_console && minor < first_minor_of_a_serial_line)
@@ -195,7 +186,8 @@ class process_reader
             .group_id = groups.effective,
             .real_group = name_in(groups_, groups.real),
             .real_group_id = groups.real,
-            .terminal = name_of_the_terminal(number_at(words, place::terminal)),
+            .terminal = number_from<std::uint32_t>(words.at(std::to_underlying(place::terminal)))
+                            .and_then(name_of_the_terminal),
             .terminal_process_group = terminal_group < 0 ? std::nullopt : std::optional{terminal_group},
             .session = number_at(words, place::session),
             .process_group = number_at(words, place::process_group),

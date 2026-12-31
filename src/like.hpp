@@ -128,8 +128,9 @@ class network
     static all_bytes bytes_of_the_address_4(bytes held)
     {
         constexpr std::size_t zeros = 10;
+        constexpr std::byte set{0xff};
         all_bytes made{};
-        std::ranges::fill(made | std::views::drop(zeros) | std::views::take(2), std::byte{0xff});
+        std::ranges::fill(made | std::views::drop(zeros) | std::views::take(2), set);
         for (auto [to, from] : std::views::zip(made | std::views::drop(zeros + 2), held))
             to = from;
         return made;

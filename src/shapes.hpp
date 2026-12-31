@@ -26,7 +26,7 @@ template <class Record> consteval std::string fields_of_the_type()
     [&]<std::size_t... I>(std::index_sequence<I...>) {
         // append_range and not a std::string of the name: with the sanitizers, GCC cannot say at compile time
         // that the address of the name is not null.
-        ((made += I == 0 ? "" : " ", made.append_range(names[I]), made += ":",
+        ((made += I == 0 ? "" : " ", made.append_range(names.at(I)), made += ":",
           made += word_of<boost::pfr::tuple_element_t<I, Record>>()),
          ...);
     }(std::make_index_sequence<names.size()>{});
@@ -116,7 +116,7 @@ template <class Record> consteval void check_the_format()
     constexpr std::size_t size = fields_of_the_type<Record>().size() + 1;
     static_assert(
         are_the_same<fixed_text<size>{std::string_view{fields_of_the_type<Record>()}},
-                     fixed_text<every_kind[place].fields.size() + 1>{every_kind[place].fields}>(),
+                     fixed_text<every_kind.at(place).fields.size() + 1>{every_kind.at(place).fields}>(),
         "the fields changed: this is a new version, with the next number and a line in src/kinds.inc");
 }
 

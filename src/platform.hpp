@@ -91,6 +91,13 @@ struct file_status {
     std::optional<time_of_a_file> created;
 };
 
+/// The two numbers that Linux has in the number of a device.
+struct device_parts {
+    std::int64_t major_number;
+    std::int64_t minor_number;
+};
+[[nodiscard]] device_parts parts_of_the_device(std::uint32_t device) noexcept;
+
 [[nodiscard]] file_status status_of(const std::filesystem::path &file);
 
 /// The name, or nothing where the system has no name for the number.

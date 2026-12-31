@@ -158,11 +158,11 @@ struct process {
 
 /// id
 struct membership {
-    std::uint32_t user_id;
+    std::uint32_t user_id{};
     std::optional<std::string> user;
-    std::uint32_t group_id;
+    std::uint32_t group_id{};
     std::optional<std::string> group;
-    bool primary;
+    bool primary{};
 };
 
 /// who
