@@ -62,3 +62,28 @@ over the SQL, the library reads the value, and SQLite gets a parameter in its pl
 - An idea: `where temperature as fahrenheit gt 70`, a field in another unit. Tag 44252 of IANA is a value with a unit.
 - An idea: `values` could be an option of `show`.
 - There is no license file yet.
+
+## Next: every record goes through `cbor::schema`
+
+Asked for by the owner on 2026-12-31: no call of `cbor::structs` is left, each struct is registered with its tag, and a
+reader knows the place of each field instead of looking for it.
+
+Measured in a trial with one struct of 9 fields and 100000 records: writing 3.4 ms with structs and 1.8 ms with schema, reading all 5.4 and 1.3 ms, one
+field 1.5 and 0.4 ms. The bytes are 12 % more. `tuql` takes 62 ms to load 100000 records today, most of it to find the kind of each
+field of each record.
+
+1. The wire of a record is the array of schema behind the tag of its format. It has no names of fields. `kinds.inc` has them, and `show`
+   and the notation as text (EDN) put them back.
+2. A table for each format, made while the program is compiled: the name of a field gives a function that reads it with
+   `cbor::schema::at_path`. A tool looks the name up once and calls the function for each record. In the trial that takes 4 ns for each field.
+3. 22 of the 26 structs are types of schema now. `process.arguments` and `variable.value` hold `undefined` for a secret, `socket.local` and
+   `socket.remote` are `cbor::ip_address`, and `digest.digest` is any item. Schema takes none of the three. An address can be a variant of
+   4 bytes behind tag 52 and 16 bytes behind tag 54. For a secret, the choices are `TAG(null)`, or support of `undefined` in lightning-cbor.
+   `thread` and `owner_of_a_socket` need a tag of their own.
+4. The answer of `tuql`, `cut` and the like has fields that are known at the call only. By the owner: which fields go out is a tag too. The stream
+   starts with one item behind a tag that names the fields and their types, and each row is its values only.
+5. `tuql` keeps the input as one block of bytes with the place of each record, and reads a field where SQLite asks for it. The kind of a column
+   comes from the format and not from the records.
+6. Input with no struct (EDN and JSON of others, CBOR of others, the JSON of `ip`, `lsblk`, `findmnt`, `systemctl`) has no place in schema. The owner
+   decides: one place at the input that turns it into the form of 4, with `cbor::structs` there only, or no such input.
+7. The version of each format goes up by one, because the wire changes.
