@@ -116,10 +116,27 @@ Order, with the tests green after each step:
 6. `tuql` with one block of bytes.
 7. No structs.
 
-## Idea, not decided: a descriptor of the shell for typed programs
+## Next: the control channel of a pipeline
 
-The start file of a shell, a unit file (`Environment=`) or a script opens a file descriptor and names it in a variable, with its type, in EDN. Every program
-below inherits both, and the descriptor closes when the shell ends. A program looks whether the descriptor is open and takes reads and writes.
+Asked for by the owner on 2026-12-31: the tools of one pipeline tell each other that they are there, on which descriptor, and who their parent is. A
+message can say that it goes before others. It is a control channel and nothing else: no record goes through it, there is no
+daemon, and nobody stands in the middle.
 
-It tells a program that the shell is typed. It does not tell it who reads its pipe: in `ls | grep`, `ls` and `grep` inherit the same variable.
-One descriptor is also shared by all pipes of the shell, so the records themselves cannot go through it. Open: what it carries.
+1. The shell opens it once and names it in a variable (the name is open). Without the variable, or where the descriptor is closed or does not
+   take reads and writes, a tool works as today, with no message and no error.
+   In bash and zsh: `f=$(mktemp); exec {N}<>"$f"; rm "$f"; export N`. The kernel removes the file when the last program has closed it.
+2. It is a file in memory that each tool only appends to (`O_APPEND`). So every tool sees every message. In a socket, only one reader gets each
+   message.
+3. The message is a type of `cbor::schema` with a fixed size and a tag of its own: process, parent, process group, the pipe on the input, the pipe on
+   the output, priority, time, kind of the message. No argument and no path stands in it, because they can hold a secret.
+4. Two tools are neighbours where the output of one is the pipe on the input of the other (the number of the pipe from `fstat`). So two pipelines
+   at the same time stay apart. A process with an old number is told from a new one by its start time.
+5. A reader takes all messages that are there, those with a higher priority first, and in the order of the file where the priority is the same.
+6. What another program writes into it is input that nobody trusts. A message that does not decode is skipped. A message never makes a tool give
+   out a secret, start a program or write to another place.
+7. No tool waits for a message. In a trial, a tool wrote its message in 8 to 83 microseconds, and the neighbour was seen 0 to 1.4 ms after that. So a tool cannot
+   choose its output format by it without a wait at each start.
+
+Trial with bash, zsh and dash: three tools of a pipeline see each other, two pipelines at the same time find the right neighbours, and a wrong
+number is noticed. Open: the name of the variable, which kinds of message there are, how the file stays small in a shell that runs for weeks, and
+fish and ksh.
