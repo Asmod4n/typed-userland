@@ -4,8 +4,6 @@
 
 #include "tool.hpp"
 
-#include <simdutf.h>
-
 #include <cerrno>
 #include <fstream>
 #include <map>
@@ -15,14 +13,6 @@ namespace typed
 
 [[nodiscard]] inline bytes bytes_of(const std::string &text)
 {
-    return std::as_bytes(std::span{text});
-}
-
-/// A text that nobody has checked for UTF-8. It points into the text that it was made of.
-[[nodiscard]] inline text_or_bytes text_in_utf_8(std::string_view text)
-{
-    if (simdutf::validate_utf8(text))
-        return text;
     return std::as_bytes(std::span{text});
 }
 

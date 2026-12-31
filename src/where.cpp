@@ -1,5 +1,6 @@
 // where condition, in SQL, or where field eq|ne|lt|le|gt|ge|has|like value: passes the records that fit, byte
-// for byte.
+// for byte. A plain text on the input, as in where "text like '%ERROR%'" <app.log, is one record for each
+// line.
 #include "like.hpp"
 #include "sql.hpp"
 #include "tool.hpp"
@@ -61,7 +62,7 @@ void filter(const arguments &given, record_writer &output)
     owned_item memory;
     bool a_record_came = false;
     bool the_field_came = false;
-    item_reader input{std::cin};
+    item_reader input{std::cin, plain_text::is_lines};
     while (const std::optional<std::span<const char>> item = input.next()) {
         a_record_came = true;
         const std::optional<value> field = name.value_in(*item);

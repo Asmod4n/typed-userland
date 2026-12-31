@@ -205,7 +205,7 @@ cat >"$work/app.log" <<'LOG'
 2026-12-17 23:30:00+01:00 WARN [2001:db8::1]:80 it's late
 no time and 192.0.2.256 is no address
 LOG
-in_the_log() { "$bin/cat" "$work/app.log" | "$bin/where" "$@" | "$bin/show" number | cells | tr '\n' ' '; }
+in_the_log() { "$bin/where" "$@" <"$work/app.log" | "$bin/show" number | cells | tr '\n' ' '; }
 while IFS='|' read -r expected condition; do is "log: $condition" "$expected" "$(in_the_log "$condition")"; done <<'END'
 1 |ip(text) like '192.0.2.0/24'
 1 2 |ip(text) like '0.0.0.0/0'
@@ -456,23 +456,32 @@ is "cut takes the tag off" "" "$("$bin/stat" "$work/d/five" | "$bin/cut" size | 
 is "an error has its tag" "100101( " "$("$bin/ls" /not/there 2>&1 >/dev/null | tags)"
 is "a key that is no name, behind a tag" "5 " "$(printf '100201({7: 5})' | "$bin/values" 7 | tr '\0' ' ')"
 
-# The lines of a file
-lines() { "$bin/cat" "$@" | "$bin/values" number text | tr '\0' '|'; }
-printf 'one\n\ntwo\r\nlast' >"$work/some"; printf '\n' >"$work/blank"; printf 'a\000b\ncaf\351\n' >"$work/strange"
-is "cat: number and text" "1|one|2||3|two$(printf '\r')|4|last|1||" "$(lines "$work/some" "$work/empty-is-missing" "$work/blank" 2>/dev/null)"
-is "cat of an empty file" 'd9d9f7f7' "$("$bin/cat" "$work/d/empty" | od -An -tx1 | tr -d ' \n')"
-is "cat: a zero, and a line that is no UTF-8" '"a\u{0}b" "caf\x{e9}" ' "$("$bin/cat" "$work/strange" | "$bin/show" text | cells | tr '\n' ' ')"
-is "cat: every line of a file of source" "$(/usr/bin/cat "$0")" "$("$bin/cat" "$0" | "$bin/values" text | tr '\0' '\n')"
-is "cat: a search" "$(/usr/bin/grep -nF 'tag stands' "$0" | cut -d: -f1)" "$("$bin/cat" "$0" | "$bin/where" text has 'tag stands' | "$bin/values" number | tr '\0' '\n')"
+# A plain text goes into where with <, and each line is a record
+lines() { "$bin/where" 1 | "$bin/values" number text | tr '\0' '|'; }
+for each in 'one\n\ntwo\r\nlast' '\n' '\n \n  in\n' '[' '[12' '2026' '2026\n' '[2026-12-17] a\n' '[    0.0] kernel\n' '/usr/bin\n' '# no comment\n' '"a"\n' 'a\n{"a": 1}\n'; do
+	printf "$each" >"$work/some"; is "lines: $each" "$(/usr/bin/awk '{ printf "%d|%s|", NR, $0 }' "$work/some")" "$(lines <"$work/some")"
+done
+is "lines: a file of source" "$(/usr/bin/cat "$0")" "$("$bin/where" 1 <"$0" | "$bin/values" text | tr '\0' '\n')"
+is "lines: a search" "$(/usr/bin/grep -nF 'tag stands' "$0" | cut -d: -f1)" "$("$bin/where" text has 'tag stands' <"$0" | "$bin/values" number | tr '\0' '\n')"
+is "lines: a document in the shell" "2|b|" "$("$bin/where" "text = 'b'" <<'TEXT' | "$bin/values" number text | tr '\0' '|'
+a
+b
+TEXT
+)"
+is "lines: they come in parts" "1|2026-12|2|x|" "$({ printf 20; sleep 0.1; printf '26-12\n'; sleep 0.1; printf x; } | lines)"
+is "lines: a zero, and one that is no UTF-8" '"a\u{0}b" "caf\x{e9}" ' "$(printf 'a\000b\ncaf\351\n' | "$bin/where" 1 | "$bin/show" text | cells | tr '\n' ' ')"
+is "lines: the tag" "104002( " "$(echo a | "$bin/where" 1 | tags)"
+is "lines: no text" 'd9d9f7f7' "$("$bin/where" 1 </dev/null | od -An -tx1 | tr -d ' \n')"
+for each in '{"a": 1}' '[{"a": 1}]' '[ {"a": 1} ]' '100201({"a": 1})' '55799({"a": 1})' ' {"a": 1}'; do is "records and no lines: $each" 1 "$(printf '%s' "$each" | "$bin/where" "a = 1" | "$bin/values" a | tr -d '\0')"; done
+is "records and no lines: an empty array" 0 "$(echo '[]' | "$bin/where" 1 | "$bin/wc" | "$bin/show" records | cells)"
+half() { printf '{"a": 1} and more\n' | "$bin/where" 1; }; fault "lines: a text that starts as a record" half
+other_tool() { printf 'a line\n' | "$bin/sort" text; }; fault "only where takes lines" other_tool
 longest=983040
 long() { head -c "$1" /dev/zero | tr '\0' a; }
-{ long $longest; printf '\nnext\n'; long $longest; } >"$work/longest"; { long $((longest + 1)); printf '\nnext\n'; } >"$work/longer"; long $((longest + 1)) >"$work/longer-end"
-is "cat: a receiver reads the longest line" "3" "$("$bin/cat" "$work/longest" | "$bin/where" number gt 0 | "$bin/wc" | "$bin/show" records | cells)"
-for f in "$work/longer" "$work/longer-end" /dev/zero "$work/d" /not/there; do
-	"$bin/cat" "$work/blank" "$f" "$work/blank" >"$work/lines" 2>"$work/err"; is "cat: the exit code, and the other files come: $(basename "$f")" "2 2" "$? $("$bin/wc" <"$work/lines" | "$bin/show" records | cells)"; head -n 1 "$work/err"
-done
-is "cat with no file is the original" "$(od -An -tx1 "$work/strange")" "$("$bin/cat" <"$work/strange" | od -An -tx1)"
-is "cat with an option is the original" "$(/usr/bin/cat -n "$work/some")" "$("$bin/cat" -n "$work/some")"
+{ long $longest; printf '\nnext\n'; long $longest; } >"$work/longest"
+is "lines: a receiver reads the longest line" "3" "$("$bin/where" 1 <"$work/longest" | "$bin/where" "number > 0" | "$bin/wc" | "$bin/show" records | cells)"
+too_long() { { printf 'a\n'; long $((longest + 1)); printf '\nnext\n'; } | "$bin/where" 1; }; fault "lines: a longer line" too_long
+no_end() { "$bin/where" 1 </dev/zero; }; fault "lines: a line with no end" no_end
 
 # like
 like() { printf '%s' "$1" | "$bin/where" a like "$2" | "$bin/values" n | tr -d '\0'; }
@@ -518,11 +527,14 @@ for pattern in 192.0.2.42/24 192.0.2.0/33 '192.%' "1.2.3.4', 5" ''; do refuses_t
 network_field() { printf "{\"a\": IP'192.0.2.0/24'}" | "$bin/where" a like 192.0.2.0/24; }; fault "like: a network is no address" network_field
 fault "like: a number" "$bin/where" size like 5 <"$work/seq"
 
+# cat is for plain text, and it has no typed form.
+is "cat is not a tool" "2 no" "$(typed_cat() { "$bin/typed-userland" cat "$0" >/dev/null 2>&1; }; typed_cat; echo "$? $([ -e "$bin/cat" ] && echo yes || echo no)")"
+
 # The table of show
-is "show: a quote and a backslash stand as they are" 'say "x\y"' "$(printf 'say "x\\y"\n' >"$work/quote"; "$bin/cat" "$work/quote" | "$bin/show" text | tail -n +2)"
-is "show: a text that looks like an escape is escaped" '"\"x\""' "$(printf '"x"\n' >"$work/quote"; "$bin/cat" "$work/quote" | "$bin/show" text | tail -n +2)"
-is "show: a control character with a quote is an escape" '"a\"\u{1b}"' "$(printf 'a"\033\n' >"$work/quote"; "$bin/cat" "$work/quote" | "$bin/show" text | tail -n +2)"
-is "show: two halves of a character with a quote in between are an escape" '"a\x{c3}\"\x{9b}"' "$(printf 'a\303"\233\n' >"$work/quote"; "$bin/cat" "$work/quote" | "$bin/show" text | tail -n +2)"
+is "show: a quote and a backslash stand as they are" 'say "x\y"' "$(printf '%s' '{"text": "say \"x\\y\""}' | "$bin/show" text | tail -n +2)"
+is "show: a text that looks like an escape is escaped" '"\"x\""' "$(printf '%s' '{"text": "\"x\""}' | "$bin/show" text | tail -n +2)"
+is "show: a control character with a quote is an escape" '"a\"\u{1b}"' "$(printf '%s' '{"text": "a\"\u001b"}' | "$bin/show" text | tail -n +2)"
+is "show: two halves of a character with a quote in between are an escape" '"a\x{c3}\"\x{9b}"' "$(printf '%s' "{\"text\": h'61c3229b'}" | "$bin/show" text | tail -n +2)"
 is "show: no spaces at the end of a row" 0 "$("$bin/ls" "$work/d" | "$bin/show" size name | grep -c ' $')"
 
 # The output leaves when a tool waits, and nothing of it is lost

@@ -7,7 +7,6 @@
 namespace typed::tools
 {
 
-[[nodiscard]] int cat(const call &from);
 [[nodiscard]] int cut(const call &from);
 [[nodiscard]] int df(const call &from);
 [[nodiscard]] int du(const call &from);

@@ -84,8 +84,6 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
 - `ls [folder]`: every entry with every field, always. The receiver chooses. The fields are `name` (bytes), `type`,
   `hidden`, `permissions` (a number), `user`, `group`, `user_id`, `group_id`, `size`, `allocated`, `links`, `inode`,
   `device`, `modified`, `accessed`, `changed`, `created` and `target` (of a link).
-- `cat file...`: every line of every file, with `path`, `number` and `text`. A search is `cat file | where text has word`. A text that
-  is no UTF-8 is a byte string, and a line of more than 960 KiB is an error. With no file it is the original, which passes bytes.
 - `df`: every mount, with `source`, `target`, `type`, `size`, `used`, `available` (bytes), `used_percent`, `inodes`,
   `inodes_used`, `inodes_available` and `inodes_used_percent`.
 - `ps`: every process, from `/proc`. `src/records.hpp` lists the fields: names and arguments, users and groups, times, memory,
@@ -125,11 +123,15 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
   - Times are in UTC. `time()`, `date()` and every other function of SQLite work, and what they give is a value of SQLite: it has
     numbers and texts only, and there `size * 2 > 'big'` is false and no error. So is `size = name`, two fields of different kinds.
   - A field has one kind in the whole input. A list and a map have the order of their bytes.
+  - A plain text goes in with `<`: `where "text like '%ERROR%'" <app.log | show number text`. Each line is a record with `number` and
+    `text`. A line that is no UTF-8 is a byte string, and a line of more than 960 KiB is an error. A text that starts with `{`, with
+    the number of a tag and its bracket such as `100201(`, or with one of the two in an array, is records in EDN or JSON and not lines.
+    Only `where` does this.
   - In a script, a value goes in as an argument and never into the text: `where "name = ? and size > ?" "$name" 5`. It is a text like
     `'...'`, and nobody reads it as SQL. In `like ?` a `%` stays a `%` of the pattern.
   - `ip(text)` is the first address in a text, `clock(text)` the time of the day of its first time, and `day(text)` the day, as the
-    text writes them, with no change of the zone: `cat app.log | where "ip(text) like '192.0.2.0/24' and clock(text) between '06:00' and
-    '16:00'"`. A time is one of RFC 3339, also with a blank in the place of the `T`. The forms of syslog and Apache are not known yet.
+    text writes them, with no change of the zone: `where "ip(text) like '192.0.2.0/24' and clock(text) between '06:00' and
+    '16:00'" <app.log`. A time is one of RFC 3339, also with a blank in the place of the `T`. The forms of syslog and Apache are not known yet.
     Where no text has one, that is an error.
   - A condition can only read the fields of the records: no file, no other table, no change, no loading of code, no function that does
     more than compute, no recursion, and not more than 64 MiB of memory for SQLite.

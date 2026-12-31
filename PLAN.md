@@ -38,15 +38,22 @@ over the SQL, the library reads the value, and SQLite gets a parameter in its pl
 
 ## Open
 
+- Asked for by the owner on 2026-12-31: a source finds out by itself that a typed tool reads it, also in `<( )`, and with no service beside
+  the shell. A trial asked `/proc` which process has the other end of the pipe: right in every one of 720 runs with bash, zsh and dash,
+  1.0 to 1.9 ms more for each source. ksh makes its `|` of a pair of sockets, which this does not find. A `TYPED_PIPE=cbor` before one
+  command does not reach a source in `<( )`.
+- Asked for by the owner on 2026-12-31: for a join, an argument of the tool for `select` starts a source itself, with a named tag in EDN.
+  The name of the tag is open.
+
 - Asked for by the owner on 2026-12-31: a tool for `select`, which chooses the fields at the start of a pipe, beside `where` and `show`. It only
-  reads. There is no file of settings. `select` is a word of bash itself, so `ps | select ...` is an error of the shell, and the
-  name is open. The first version needs no `order by`, because `sort` does it: a sort in SQLite compares after the record is gone,
+  reads. There is no file of settings. `select` is a word of bash itself, and `query` is a command
+  of Nushell 0.118, so the name is open. `where` is a word of zsh and tcsh too: `ps | where ...` does not reach this program there. The first version needs no `order by`, because `sort` does it: a sort in SQLite compares after the record is gone,
   and it can write files.
 
 - Asked for by the owner on 2026-12-31: a filter that passes the lines of a text that fit, and then takes typed values out of
   them. The filter knows networks, a range of the clock (06:00 to 16:00), and one day with a range (the 17th of a month, 05:00 to
-  05:15). `cat` and `like` are there. The values in a line need functions of lightning-cbor that read a time and an address from
-  the front of a text; the owner passes this request on.
+  05:15). `like`, `ip()`, `clock()` and `day()` are there and work on every field that is a text. A plain text goes
+  into `where` with `<`. A typed `cat` was there, and the owner took it out on 2026-12-31: `cat` is for plain text only.
 - The numbers of the formats (100000 to 109999) and of a secret (1397048146) are numbers for the trial. They are not registered at
   IANA yet.
 - A short name for the program is open.

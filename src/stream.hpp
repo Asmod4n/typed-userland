@@ -3,6 +3,8 @@
 #ifndef TYPED_STREAM_HPP
 #define TYPED_STREAM_HPP
 
+#include "lines.hpp"
+
 #include <cbor/doc_end.hpp>
 #include <cbor/edn.hpp>
 
@@ -29,6 +31,7 @@ namespace typed
 inline constexpr std::size_t greatest_size_of_an_item = 1024UZ * 1024UZ;
 inline constexpr std::size_t greatest_size_of_a_text = 256UZ * 1024UZ * 1024UZ;
 inline constexpr std::size_t size_of_a_read = 64UZ * 1024UZ;
+inline constexpr std::string_view blank = " \t\r\n";
 
 /// Without the tag, the first item of CBOR has to be a map: its first byte is 0xa0 to 0xbf (RFC 8949, section
 /// 3.1), and no text in UTF-8 starts with such a byte. Behind it, and behind the tag, every item passes.
@@ -60,6 +63,28 @@ inline constexpr std::size_t size_of_the_longest_tag = head_of_self_described_ed
 [[nodiscard]] constexpr bool says_that_it_is_typed(std::string_view start) noexcept
 {
     return says_that_it_is_cbor(start) || start.starts_with(head_of_self_described_edn);
+}
+
+/// What a text is that has no tag of CBOR.
+enum class plain_text : std::uint8_t { is_a_fault, is_lines };
+
+/// Says whether a text is records in EDN or JSON, from its first characters that are not blank: `{`, a number
+/// of a tag with its bracket, or one of the two in an array. Every other text is lines: a log can start with
+/// `2026-12-17` and with `[2026-12-17]`. Gives nothing where the characters do not say it yet.
+[[nodiscard]] constexpr std::optional<bool> starts_with_records(std::string_view text) noexcept
+{
+    if (text.starts_with('[')) {
+        text.remove_prefix(std::ranges::min(text.find_first_not_of(blank, 1), text.size()));
+        if (text.starts_with(']'))
+            return true;
+    }
+    constexpr std::size_t digits_of_the_greatest_tag = 20;
+    const std::size_t digits = std::ranges::min(text.find_first_not_of("0123456789"), text.size());
+    if (digits > digits_of_the_greatest_tag)
+        return false;
+    if (digits == text.size())
+        return std::nullopt;
+    return digits > 0 ? text.at(digits) == '(' : text.starts_with('{');
 }
 
 [[nodiscard]] inline std::vector<char> with_the_tag(std::span<const char> item)
@@ -101,7 +126,10 @@ class memory_for_an_item final : public std::pmr::memory_resource
 class item_reader
 {
   public:
-    explicit item_reader(std::istream &source) : source_{source} {}
+    explicit item_reader(std::istream &source, plain_text other = plain_text::is_a_fault)
+        : source_{source}, other_text_{other}
+    {
+    }
 
     /// Gives the bytes of the next item, or nothing at the end of the input. The bytes are valid until the
     /// next call. An item that has arrived complete is given at once and does not wait for the next one. Only
@@ -129,7 +157,7 @@ class item_reader
                 if (rest.size() >= greatest_size_of_an_item)
                     throw_for(item, "holds an item larger than 1 MiB");
             }
-            if (!(text_ ? more_items_of_the_text_come(*text_) : more_bytes_come())) {
+            if (!more_comes()) {
                 if (rest.empty())
                     return std::nullopt;
                 throw_for({rest.size(), cbor::errc::unexpected_end}, "ends inside an item");
@@ -152,10 +180,14 @@ class item_reader
     void learn_the_format()
     {
         std::size_t place = std::string_view::npos;
-        while (place == std::string_view::npos && more_bytes_come())
+        const auto can_be_lines = [&] { return other_text_ == plain_text::is_lines; };
+        while (place == std::string_view::npos &&
+               !(can_be_lines() && buffer_.size() > greatest_size_of_an_item) && more_bytes_come())
             place = std::string_view{buffer_}.find_first_not_of(blank);
         format_is_known_ = true;
         if (place == std::string_view::npos) {
+            if (can_be_lines())
+                return read_lines();
             buffer_.clear();
             return;
         }
@@ -164,6 +196,15 @@ class item_reader
             continue;
         if (says_that_it_is_cbor(std::string_view{buffer_}) || starts_a_record(buffer_.front()))
             return;
+        if (can_be_lines()) {
+            const auto are_records = [&] {
+                return starts_with_records(std::string_view{buffer_}.substr(place));
+            };
+            while (!are_records() && buffer_.size() <= greatest_size_of_an_item && more_bytes_come())
+                continue;
+            if (!are_records().value_or(false))
+                return read_lines();
+        }
         const std::string_view characters = std::string_view{buffer_}.substr(place);
         if (characters.starts_with('[')) {
             read_the_array_from(place);
@@ -171,6 +212,31 @@ class item_reader
         }
         const std::vector<char> first_block = std::exchange(buffer_, {});
         read_the_block(text_.emplace(&memory_), std::string_view{first_block});
+    }
+
+    void read_lines()
+    {
+        const std::vector<char> first_block = std::exchange(buffer_, {});
+        lines_.emplace().write(buffer_, std::string_view{first_block});
+    }
+    [[nodiscard]] bool more_lines_come(lines_of_a_text &lines)
+    {
+        drop_what_was_used();
+        if (const std::optional<std::string_view> block = next_block()) {
+            lines.write(buffer_, *block);
+            return true;
+        }
+        if (std::exchange(text_has_ended_, true))
+            return false;
+        lines.finish(buffer_);
+        return true;
+    }
+
+    [[nodiscard]] bool more_comes()
+    {
+        if (lines_)
+            return more_lines_come(*lines_);
+        return text_ ? more_items_of_the_text_come(*text_) : more_bytes_come();
     }
 
     /// The array around the whole text is taken off, so that each of its elements is a record.
@@ -252,9 +318,9 @@ class item_reader
         return true;
     }
 
-    static constexpr std::string_view blank = " \t\r\n";
-
     std::istream &source_;
+    plain_text other_text_;
+    std::optional<lines_of_a_text> lines_;
     std::vector<char> buffer_;
     std::array<char, size_of_a_read> chunk_{};
     memory_for_an_item memory_;

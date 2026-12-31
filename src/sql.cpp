@@ -386,7 +386,7 @@ class stream_table
     [[nodiscard]] sqlite3_vtab *for_sqlite() noexcept { return &for_sqlite_; }
     [[nodiscard]] sqlite3_vtab_cursor *cursor() noexcept { return &cursor_; }
 
-    void read_from(std::istream &input) { input_.emplace(input); }
+    void read_from(std::istream &input) { input_.emplace(input, plain_text::is_lines); }
     [[nodiscard]] std::span<const char> record() const { return held_in(item_); }
 
     column &add(std::string name)

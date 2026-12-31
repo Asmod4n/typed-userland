@@ -38,4 +38,4 @@ kind{"kernel module", 1, 103601, "name:text size:uint uses:uint used_by:[text] s
 kind{"PCI device", 1, 103701, "slot:text vendor_id:uint device_id:uint class_id:uint revision:uint subsystem_vendor_id:uint? subsystem_device_id:uint? vendor:text|bytes? device:text|bytes? driver:text?"},
 kind{"USB device", 1, 103801, "port:text bus:uint number:uint vendor_id:uint product_id:uint class_id:uint manufacturer:text|bytes? product:text|bytes? serial:text|bytes? vendor_name:text|bytes? product_name:text|bytes? megabits_per_second:float?"},
 kind{"open file", 1, 103901, "process:int process_name:bytes user:text? user_id:uint? use:text descriptor:uint? reads:bool? writes:bool? target:bytes"},
-kind{"line of a file", 1, 104001, "path:bytes number:uint text:text|bytes"},
+kind{"line of a text", 2, 104002, "number:uint text:text|bytes"},
