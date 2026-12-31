@@ -23,6 +23,9 @@ struct format_of_a_record {
     std::span<owned_value (*const)(std::span<const char>)> readers;
     /// One for each name. Nothing, where one record has another sort than the next one.
     std::span<const std::optional<sort_of_value>> sorts;
+    /// One for each name: the values, where there are only a few.
+    std::span<const std::span<const std::string_view>> words;
+    std::span<const bool> can_be_absent;
     void (*write_edn)(std::string &, std::span<const char>);
 };
 

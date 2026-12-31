@@ -74,6 +74,22 @@ Only the source needs it. An option that only the GNU tool has, such as `ls -l`,
 Set it before one command and do not export it: a script that reads the output of a plain `ls` needs the text. A filter such as `sort` looks for the tag at the start of its input. EDN with no tag and JSON are text, so `sort` needs the switch for them. `where` and `show` have no GNU tool, so they
 read them always.
 
+## The Tab key
+
+In zsh and fish, Tab gives every word that is legal at this place, with what it means: the fields of the records that arrive there, the comparisons for the
+type of the field, its values where there are only a few, and the clauses of `tuql`.
+
+![Tab behind where gives the fields of a file with their types, and behind state eq the states of a process](docs/tab.gif)
+
+- zsh: `eval "$(typed-userland completion zsh)"` in `.zshrc`, behind `compinit`. `where` is a builtin of zsh. To reach this one, write
+  `alias where='typed-userland where'`.
+- fish: `typed-userland completion fish | source` in `config.fish`.
+- Nothing on the line is run and no file is opened. The line goes through a pipe, so it is not in the list of the processes.
+- Wherever the program does not know the place, the shell completes as it did before: a pipeline with no switch, an option of the GNU tool, the output of
+  `git`, `ip`, `lsblk` and every other foreign tool, and what stands behind a `tuql` with a `select`.
+- Where no field starts with the letters that stand there, fish offers names of files, and zsh nothing. fish has no names of tools behind the pipe
+  but its own.
+
 ## Secrets
 
 `ps`, `env` and `printenv` do not give out a password by accident. The key says that its value is a secret, and the whole

@@ -1,5 +1,6 @@
 // The one program. A link with the name of a tool runs this tool: a link to the program. the name of the
 // program and `ls` runs it with the switch on, for this command only.
+#include "completion.hpp"
 #include "tools.hpp"
 
 namespace
@@ -62,6 +63,24 @@ constexpr std::array every_tool{
     tool{"uptime", tools::uptime},
 };
 
+/// The exit code 1 says to the shell that it is on its own.
+int complete_the_line(std::string_view shell)
+{
+    constexpr std::streamsize greatest_size_of_a_line = 65536;
+    std::string line(greatest_size_of_a_line, '\0');
+    std::cin.read(line.data(), std::ssize(line));
+    line.resize(std::bit_cast<std::size_t>(std::cin.gcount()));
+    const std::optional<std::vector<suggestion>> found =
+        std::cin.eof() ? suggestions_for(shell, line, formats_of_the_environment().are_chosen) : std::nullopt;
+    if (!found)
+        return EXIT_FAILURE;
+    std::string text;
+    for (const suggestion &each : *found)
+        std::format_to(std::back_inserter(text), "{}\t{}\n", each.word, each.description);
+    std::cout << text << std::flush;
+    return std::cout ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 int run_the_tool(int argc, char **argv)
 {
     const arguments all(std::from_range, std::views::counted(argv, argc));
@@ -78,6 +97,18 @@ int run_the_tool(int argc, char **argv)
         if (const auto named = tool_with(all.at(1)); named != every_tool.end())
             return named->runs(
                 {named->name, arguments(std::from_range, all | std::views::drop(2)), std::next(argv), true});
+
+    if (all.size() == 3 && all.at(1) == "completion") {
+        // The script names the program with its whole path, so that a Tab never looks for it.
+        const std::string script = script_for(all.at(2), std::filesystem::read_symlink("/proc/self/exe").native());
+        if (script.empty())
+            throw std::invalid_argument{"use: " PROGRAM_NAME " completion zsh, or fish"};
+        std::cout << script << std::flush;
+        return EXIT_SUCCESS;
+    }
+    // The scripts ask here. The line comes on the input, because everybody on the system can read the arguments of a program.
+    if (all.size() == 3 && all.at(1) == "complete")
+        return complete_the_line(all.at(2));
 
     std::string names;
     for (const tool &each : every_tool)

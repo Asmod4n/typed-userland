@@ -794,5 +794,27 @@ refuses "the program with no tool" "$bin/$program"
 refuses "the program with an unknown tool" "$bin/$program" nothing
 ln -s "$bin/$program" "$work/other"; refuses "a link with an unknown name" "$work/other"
 
+# The Tab key. The first line names the links to the program, and the line of the shell comes behind it.
+tab() { shell=$1; printf '%s\n%s' "ls ps df sort where cut tuql show wc" "$2" | env -u TYPED_PIPE "$bin/$program" complete "$shell" | cut -f1 | tr '\n' ' '; }
+in_the_shell() { tab "$1" "$2" >/dev/null; printf '%s\n%s' "ls sort" "$2" | env -u TYPED_PIPE "$bin/$program" complete "$1" >/dev/null; echo $?; }
+is "tab: the words of a field" "unknown running sleeping waiting for a device stopped traced zombie dead idle " "$(tab zsh 'TYPED_PIPE=cbor ps | where state eq ')"
+is "tab: cut leaves its fields only" "-r name size " "$(tab zsh 'TYPED_PIPE=cbor ls | cut size name | sort ' | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/^ //')"
+is "tab: wc gives its own fields" "-r records bytes " "$(tab fish 'TYPED_PIPE=edn ls "a b" 2>/dev/null | wc | sort ')"
+is "tab: behind a condition" "and or " "$(tab zsh 'TYPED_PIPE=cbor ls | where size gt 5 ')"
+is "tab: the last part of a line counts" "true false " "$(tab zsh 'a; b && echo $(TYPED_PIPE=cbor ls | where hidden eq ')"
+is "tab: the clauses of tuql" "where group order limit " "$(tab zsh 'tuql select name from ps ')"
+is "tab: a field stands once behind select" 0 "$(tab zsh 'tuql select name from ps group by name, ' | grep -c '\bname\b')"
+is "tab: only links to the program stand behind a pipe" "cut show sort tuql wc where typed-userland " "$(tab zsh 'TYPED_PIPE=cbor ls | ')"
+for line in 'ls | sort ' 'TYPED_PIPE=text ls | sort ' 'TYPED_PIPE=cbor ls -l | sort ' "TYPED_PIPE=cbor ls | sort 'n" 'TYPED_PIPE=cbor ls | sort >' 'TYPED_PIPE=cbor ps | sort ' 'cat <<E | sort ' 'TYPED_PIPE=cbor ls | sort `' ')' 'TYPED_PIPE=cbor ls | grep x | sort '; do
+	is "tab: the shell does it: $line" 1 "$(in_the_shell zsh "$line")"
+done
+is "tab: an endless line ends" 1 "$(yes | env -u TYPED_PIPE "$bin/$program" complete zsh >/dev/null; echo $?)"
+is "tab: many brackets" 1 "$(in_the_shell zsh "$(printf '%060000d' 0 | tr 0 '(')")"
+refuses "completion for a shell that has none" "$bin/$program" completion dash
+is "ls with the option of its usual alias" "$("$bin/ls" "$work/d" | "$bin/show" --raw)" "$("$bin/ls" --color=auto "$work/d" | "$bin/show" --raw)"
+is "a field that is a word of SQL" 7 "$("$bin/ls" "$work/d" | "$bin/where" group ne nobody and size ge 0 | "$bin/show" name | cells | wc -l)"
+is "group by without quotes" "$(id -gn)" "$("$bin/ls" "$work/d" | "$bin/tuql" select group group by group | "$bin/show" group | cells)"
+python3 "$source_of_the_tests/completion.py" "$bin" "$work/d" || failed=1
+
 echo "the files stay in $work"
 exit $failed

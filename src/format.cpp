@@ -127,6 +127,23 @@ template <class T> inline constexpr auto sorts_of = []<std::size_t... I>(std::in
     return std::array{sort_of<typename type_of_the_read<boost::pfr::tuple_element_t<I, T>>::type>()...};
 }(std::make_index_sequence<boost::pfr::tuple_size_v<T>>{});
 
+template <class M> constexpr std::span<const std::string_view> words_of_the_type()
+{
+    if constexpr (one_of_a_few_words<M>)
+        return words_for<M>;
+    else if constexpr (is_a_fixed_optional<M>)
+        return words_of_the_type<typename M::second_type>();
+    else
+        return {};
+}
+template <class T> inline constexpr auto words_in = []<std::size_t... I>(std::index_sequence<I...>) {
+    return std::array{words_of_the_type<boost::pfr::tuple_element_t<I, T>>()...};
+}(std::make_index_sequence<boost::pfr::tuple_size_v<T>>{});
+template <class T> inline constexpr auto absences_in = []<std::size_t... I>(std::index_sequence<I...>) {
+    return std::array{(is_an_optional<boost::pfr::tuple_element_t<I, T>> ||
+                       is_a_fixed_optional<boost::pfr::tuple_element_t<I, T>>)...};
+}(std::make_index_sequence<boost::pfr::tuple_size_v<T>>{});
+
 template <class T> TYPED_FLATTEN cbor::decode_result check_the_record(std::span<const char> item)
 {
     T made{};
@@ -142,6 +159,8 @@ inline constexpr format_of_a_record all_of_the_format{.tag = cbor::describe_memb
             .check = check_the_record<T>,
             .readers = readers_of<T>,
             .sorts = sorts_of<T>,
+            .words = words_in<T>,
+            .can_be_absent = absences_in<T>,
             .write_edn =
                 [](std::string &text, std::span<const char> item) {
                     check_the_format<T>();

@@ -39,7 +39,14 @@ class translator
     {
         while (!rest_.empty()) {
             const std::string_view word = take();
-            if (is_the_word(word, "from") || is_the_word(word, "join")) {
+            const bool names_a_field = is_the_word(word, "group") && (rest_.empty() || !is_the_word(rest_.front(), "by"));
+            if (names_a_field) {
+                other(word);
+            } else if (is_the_word(word, "group")) {
+                add("group by");
+                static_cast<void>(take());
+                is_a_condition_ = false;
+            } else if (is_the_word(word, "from") || is_the_word(word, "join")) {
                 add(word);
                 table();
                 values_are_fields_ = false;
@@ -124,7 +131,15 @@ class translator
             throw std::invalid_argument{std::format("{:?} is no name. A value stands behind a comparison, "
                                                     "and all other SQL goes in as one text in quotes",
                                                     word)};
-        add(word);
+        // These fields are words of SQL. In quotes each one is a name, and never a text.
+        constexpr auto fields_with_a_word_of_sql = std::to_array<std::string_view>({"commit", "group", "primary"});
+        const bool has_a_comma = word.ends_with(',');
+        const std::string_view alone = word.substr(0, word.size() - (has_a_comma ? 1U : 0U));
+        if (std::ranges::any_of(fields_with_a_word_of_sql,
+                                [alone](std::string_view each) { return is_the_word(alone, each); }))
+            add(in_quotes(alone, '"') + (has_a_comma ? "," : ""));
+        else
+            add(word);
     }
     void value(std::string_view held)
     {

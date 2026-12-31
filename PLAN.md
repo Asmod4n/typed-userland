@@ -61,15 +61,19 @@ over the SQL, the library reads the value, and SQLite gets a parameter in its pl
 - An idea: `values` could be an option of `show`.
 - There is no license file yet.
 
-## Next: the Tab key gives everything that is legal here
+## The Tab key gives everything that is legal here
 
 Asked for by the owner on 2026-12-31: where the start of the line chooses CBOR or EDN, Tab gives all that can stand at this place, from the next command
-on. The first tools are `ls`, `ps` and `df`. Not built.
+on. Built for zsh and fish, which the owner chose first. bash waits.
 
-- The formats of `kinds.inc` give the names of the fields, their types and the words such as `file` and `folder`. Nothing on the line is run.
-- Tried in a terminal on 2026-12-31: zsh (`$BUFFER`) and fish (`commandline -b`) give a completion the whole line. bash 5.2 gives it the
-  command behind the pipe only (`COMP_LINE` is `where s`), also with `complete -C`. A `bind -x` in front of `complete` on the Tab key saves
-  `READLINE_LINE` first, and the completion of files works as before.
+- `src/completion.cpp` reads the line and follows it from stage to stage. The formats give the names, the types and the words of the fields while the
+  program is compiled, so no second list of them exists.
+- The shell says which names are links to this program, because only it knows aliases, functions and builtins.
+- `test/completion.py` runs every pipeline that is offered behind `ls`, `ps` and `df`, and presses Tab in both shells.
+- `tuql` has no `true` and `false` for a value of the shell, so Tab offers 1 and 0 there. `where` has them.
+- Open: the fields behind a `tuql` with a `select`, the fields of foreign tools (they need a struct each), and `join`.
+- bash 5.2, tried in a terminal on 2026-12-31: a completion gets the command behind the pipe only (`COMP_LINE` is `where s`), also with `complete -C`.
+  A `bind -x` in front of `complete` on the Tab key saves `READLINE_LINE` first, and the completion of files works as before.
 - 26 images of distributions were read, without running them: 23 have bash for root, alpine and chimera have `sh`, and for one (gentoo) nothing was found.
   Images are not installers: CachyOS gives a person fish, and Kali zsh.
 

@@ -30,7 +30,7 @@ list(TRANSFORM TOOLS REPLACE "(.+)" "src/\\1.cpp" OUTPUT_VARIABLE SOURCES)
 set(SOURCES_WITH_THE_ROOT src/lsmod.cpp src/lspci.cpp src/lsusb.cpp)
 list(REMOVE_ITEM SOURCES ${SOURCES_WITH_THE_ROOT})
 # One file does the work of several names.
-list(APPEND SOURCES src/digest.cpp src/foreign.cpp src/formats.cpp src/from_json.cpp src/record.cpp src/source.cpp src/sql.cpp src/words.cpp)
+list(APPEND SOURCES src/completion.cpp src/digest.cpp src/foreign.cpp src/formats.cpp src/from_json.cpp src/record.cpp src/source.cpp src/sql.cpp src/words.cpp)
 list(APPEND TOOLS b2sum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum
                   findmnt ip journalctl lsblk lscpu systemctl top)
 add_library(common OBJECT src/main.cpp src/secrets.cpp ${SOURCES})
