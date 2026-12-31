@@ -128,9 +128,12 @@ daemon, and nobody stands in the middle.
 2. It is a file in memory that each tool only appends to (`O_APPEND`). So every tool sees every message. In a socket, only one reader gets each
    message.
 3. The message is a type of `cbor::schema` with a fixed size and a tag of its own: process, parent, process group, the pipe on the input, the pipe on
-   the output, priority, time, kind of the message. No argument and no path stands in it, because they can hold a secret.
+   the output, priority, time, kind of the message, and what the tool speaks: the forms that it takes, the form that it gives (CBOR, EDN, text) and the
+   tag of the records that it gives. No argument and no path stands in it, because they can hold a secret.
 4. Two tools are neighbours where the output of one is the pipe on the input of the other (the number of the pipe from `fstat`). So two pipelines
    at the same time stay apart. A process with an old number is told from a new one by its start time.
+   From neighbour to neighbour, each tool sees the whole chain and what each part of it speaks. A foreign program, such as `cat`, sends nothing. So
+   it is a gap in the chain, and nobody knows what stands behind it.
 5. A reader takes all messages that are there, those with a higher priority first, and in the order of the file where the priority is the same.
 6. What another program writes into it is input that nobody trusts. A message that does not decode is skipped. A message never makes a tool give
    out a secret, start a program or write to another place.
