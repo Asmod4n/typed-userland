@@ -84,6 +84,10 @@ field of each record.
    starts with one item behind a tag that names the fields and their types, and each row is its values only.
 5. `tuql` keeps the input as one block of bytes with the place of each record, and reads a field where SQLite asks for it. The kind of a column
    comes from the format and not from the records.
-6. Input with no struct (EDN and JSON of others, CBOR of others, the JSON of `ip`, `lsblk`, `findmnt`, `systemctl`) has no place in schema. The owner
-   decides: one place at the input that turns it into the form of 4, with `cbor::structs` there only, or no such input.
+6. Decided by the owner on 2026-12-31: whatever is foreign gets a wrapper that makes CBOR of it, and each kind of output has a struct and a tag of
+   its own. So `lsblk`, `findmnt` and each output of `ip` (address, link, route, neighbour, rule and so on) get fixed fields in place of the
+   `*` in `kinds.inc`. The same rule goes for `lscpu`, `journalctl` and `systemctl`, which have a `*` too. No `cbor::structs` stays for them. Where the
+   kernel gives the data (`/proc/self/mountinfo`, `/sys/block`, netlink), the wrapper reads it there, as `lsmod` and `lspci` do.
+   A log of somebody else in EDN or JSON has fields that nobody knew before. Its wrapper makes the form of 4 out of it: the names and the
+   types in front, then the values.
 7. The version of each format goes up by one, because the wire changes.
