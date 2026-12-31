@@ -32,6 +32,9 @@ All reading and writing of CBOR, EDN and JSON comes from lightning-cbor, branch 
 The owner decided on 2026-12-31: `grep` is not touched, also not with the switch. `where` does all of it: a text, a pattern, a network of
 addresses, a range of the clock and a day of the calendar.
 
+The language of `where` is SQL, and SQLite reads it and computes it (decided by the owner on 2026-12-31): `where "size > 1000000 and name
+like '%.log'"`. No grammar of our own is built.
+
 ## Open
 
 - Asked for by the owner on 2026-12-31: a filter that passes the lines of a text that fit, and then takes typed values out of
