@@ -6,7 +6,7 @@ For the Claude Code session that takes over. `README.md` says what the program i
 
 1. Unpack the archive. Its folder `typed-userland` is the content of the repository `Asmod4n/typed-userland`, which is there and empty.
 2. Commit and push it as it is, on one branch for development. No pull requests.
-3. Get lightning-cbor (`Asmod4n/lightning-cbor`, branch `dev`) next to it. The last state that was used is 6c1aeee. Do not change that
+3. Get lightning-cbor (`Asmod4n/lightning-cbor`, branch `dev`) next to it. The last state that was used is 88e1e75. Do not change that
    repository from here: report a fault to the owner.
 4. Build and test. It needs GCC 16, CMake, Ninja and simdutf (`libsimdutf-dev`):
 
@@ -21,7 +21,7 @@ Do not put `build` into PATH for the tests: they use the plain `tail`, `sort` an
 
 ## State
 
-The program builds with GCC 16.0.1 and lightning-cbor 6c1aeee, and 281 of 281 tests are green in the build `Release`. There are tests
+The program builds with GCC 16.0.1 and lightning-cbor 88e1e75 (and with 6c1aeee), and 281 of 281 tests are green in the build `Release`. There are tests
 for the tags of the formats, and for `lsof`, `vmstat`, `lspci`, `lsusb` and `lsmod`. For the last three, the build makes a second program,
 `typed-userland-with-test-system`, which reads the folder `test-system` of the build in the place of `/sys`.
 
