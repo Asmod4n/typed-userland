@@ -37,7 +37,7 @@ class names_of_hardware
   public:
     explicit names_of_hardware(std::string_view file)
     {
-        for (const std::string_view folder : {"/usr/share/misc", "/usr/share/hwdata"})
+        for (const std::string_view folder : {SYSTEM_ROOT "/usr/share/misc", SYSTEM_ROOT "/usr/share/hwdata"})
             if (list_.empty())
                 list_ = text_in(std::filesystem::path{folder} / file).value_or("");
     }
@@ -53,14 +53,14 @@ class names_of_hardware
         const std::string head_of_the_device = std::format("\t{:04x}  ", device);
         names found;
         for (const auto part : list_ | std::views::split('\n')) {
-            const std::string_view line{part};
+            const std::string_view entry{part};
             if (!found.vendor) {
-                if (line.starts_with(head_of_the_vendor))
-                    found.vendor = line.substr(head_of_the_vendor.size());
-            } else if (line.starts_with(head_of_the_device)) {
-                found.device = line.substr(head_of_the_device.size());
+                if (entry.starts_with(head_of_the_vendor))
+                    found.vendor = entry.substr(head_of_the_vendor.size());
+            } else if (entry.starts_with(head_of_the_device)) {
+                found.device = entry.substr(head_of_the_device.size());
                 break;
-            } else if (!line.starts_with('\t') && !line.starts_with('#')) {
+            } else if (!entry.starts_with('\t') && !entry.starts_with('#')) {
                 break;
             }
         }

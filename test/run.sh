@@ -173,7 +173,7 @@ is "nothing before something" 7 "$({ TYPED_PIPE=cbor "$bin/ls" "$work/nothing" |
 is "no record in a file" "55799(undefined)" "$(TYPED_PIPE=cbor "$bin/ls" "$work/nothing" >"$work/none.edn"; cat "$work/none.edn")"
 is "EDN with the tag needs no switch" "7 7 0" "$("$bin/sort" size <"$work/list.edn" | "$bin/wc" | "$bin/show" records | cells) $(cat "$work/list.edn" | "$bin/sort" size | "$bin/wc" | "$bin/show" records | cells) $("$bin/tac" <"$work/none.edn" | "$bin/wc" | "$bin/show" records | cells)"
 is "EDN with no tag is text" "$(/usr/bin/tac "$work/lines.json")" "$("$bin/tac" <"$work/lines.json")"
-is "the tag stands once, before the first record" "1 1" "$(grep -c 55799 "$work/list.edn") $(head -n 1 "$work/list.edn" | grep -c '^55799({')"
+is "the tag stands once, before the first record" "1 1" "$(grep -c 55799 "$work/list.edn") $(head -n 1 "$work/list.edn" | grep -c '^55799(100201({')"
 is "show writes no CBOR" "" "$("$bin/show" </dev/null | od -An -tx1)"
 printf '\247 2\n\247 1\n\253x\n' >"$work/latin1"
 is "Latin-1 text that starts like a map is text" "$(/usr/bin/sort <"$work/latin1" | od -An -tx1)" "$("$bin/sort" <"$work/latin1" | od -An -tx1)"
@@ -292,6 +292,8 @@ the body'; echo 4 >>"$repo/z"; g commit -qam second; g tag v1
 printf 'caf\351' >"$work/message"; g -c i18n.commitEncoding=UTF-8 commit -q --allow-empty -F "$work/message" 2>/dev/null
 is "git log has every commit" "$(g rev-list HEAD | tr '\n' ' ')" "$("$bin/git" -C "$repo" log | "$bin/values" commit | tr '\0' ' ')"
 is "git log: fields" "Ann|second|[\"tag: v1\"]|$(g log -1 --skip=1 --format=%ct)" "$("$bin/git" -C "$repo" log --skip=1 -n 1 | "$bin/values" author subject refs | tr '\0' '|')$(/usr/bin/date -d "$("$bin/git" -C "$repo" log --skip=1 -n 1 | one committed)" +%s)"
+latin1=$(printf 'tree %s\nauthor Ann <ann@example.org> 1 +0000\ncommitter Ann <ann@example.org> 1 +0000\n\ncaf\351\n' "$(g rev-parse 'HEAD^{tree}')" | g hash-object -t commit -w --stdin)
+is "git log: a subject that is no UTF-8 comes as bytes" '"caf\x{e9}"' "$("$bin/git" -C "$repo" log -n 1 "$latin1" | "$bin/show" subject | cells)"
 g mv a 'new name'; echo 5 >>"$repo/b c"; rm "$repo/z"; : >"$repo/$(printf 'n\nl')"
 is "git status" "b c|unchanged|modified|new name|renamed|unchanged|z|unchanged|deleted|n
 l|unchanged|untracked|" "$("$bin/git" -C "$repo" status | "$bin/values" path staged unstaged | tr '\0' '|')"
@@ -328,6 +330,52 @@ refuses "no CBOR for a terminal" env TYPED_TERM=cbor "$bin/ls"
 is "an error in a file is EDN with fields" "No such file or directory ls /not/there" "$(head -n 1 "$work/err" | "$bin/show" error tool path | cells)"
 is "an error in a pipe is CBOR" "No such file or directory" "$("$bin/ls" /not/there 2>&1 >/dev/null | "$bin/head" -n 1 | "$bin/show" error | cells)"
 is "results and errors in one pipe" "2 1" "$("$bin/stat" "$work/d/five" /not/there "$work/d/big" 2>&1 | "$bin/show" size | cells | grep -c '[0-9]') $("$bin/stat" "$work/d/five" /not/there "$work/d/big" 2>&1 | "$bin/where" path eq /not/there | "$bin/wc" | "$bin/show" records | cells)"
+
+# Each format has a tag
+tags() { "$bin/show" --raw | sed 's/^55799(//' | grep -oE '^[0-9]*\(?' | tr '\n' ' '; }
+is "ls, stat and find give one format" "100201( 100201( 100201( " "$("$bin/ls" "$work/tree/a/b" | tags)$("$bin/stat" "$work/d/five" | tags)$("$bin/find" "$work/d/five" | tags)"
+is "each record has the tag, not only the first" "100201( 100201( " "$("$bin/stat" "$work/d/five" "$work/d/big" | tags)"
+is "every filter keeps the tag" "100201( 100201( " "$("$bin/stat" "$work/d/five" "$work/d/big" "$work/d/five" | "$bin/where" size gt 0 | "$bin/sort" size | "$bin/uniq" name | "$bin/tac" | "$bin/head" -n 2 | "$bin/tail" -n 2 | "$bin/shuf" | tags)"
+is "cut takes the tag off" "" "$("$bin/stat" "$work/d/five" | "$bin/cut" size | tags | tr -d ' ')"
+is "an error has its tag" "100101( " "$("$bin/ls" /not/there 2>&1 >/dev/null | tags)"
+is "a key that is no name, behind a tag" "5 " "$(printf '100201({7: 5})' | "$bin/values" 7 | tr '\0' ' ')"
+
+# Open files, and the counters of the system
+/usr/bin/sleep 60 <"$work/d/five" 7>>"$work/log" 8<>"$work/log" & reader=$!
+sleep 0.1
+opened() { "$bin/lsof" | "$bin/where" process eq $reader | "$bin/where" descriptor eq "$1" | "$bin/values" reads writes target | tr '\0' ' '; }
+is "lsof: how each file is open" "true false $work/d/five false true $work/log true true $work/log " "$(opened 0)$(opened 7)$(opened 8)"
+is "lsof: every descriptor" "$(ls "/proc/$reader/fd" | /usr/bin/sort -n | tr '\n' ' ')" "$("$bin/lsof" | "$bin/where" process eq $reader | "$bin/where" use eq descriptor | "$bin/sort" descriptor | "$bin/values" descriptor | tr '\0' ' ')"
+is "lsof: the folder and the executable" "$(pwd -P) $(readlink "/proc/$reader/exe") sleep " "$("$bin/lsof" | "$bin/where" process eq $reader | "$bin/where" use eq 'working folder' | "$bin/values" target | tr '\0' ' ')$("$bin/lsof" | "$bin/where" process eq $reader | "$bin/where" use eq executable | "$bin/values" target process_name | tr '\0' ' ')"
+kill $reader
+started() { awk '/^processes/ {print $2}' /proc/stat; }
+before=$(started); during=$("$bin/vmstat" | "$bin/values" processes_started | tr -d '\0'); after=$(started)
+is "vmstat: the processes that were started" yes "$([ "$before" -le "$during" ] && [ "$during" -le "$after" ] && echo yes)"
+is "vmstat: the times are the ones of the kernel" yes "$("$bin/vmstat" | "$bin/values" user_seconds kernel_seconds idle_seconds | tr '\0' ' ' | awk -v ticks="$(getconf CLK_TCK)" '{u=$1; k=$2; i=$3; getline <"/proc/stat"; d=$2/ticks-u; e=$4/ticks-k; f=$5/ticks-i; print (d>=0 && d<5 && e>=0 && e<5 && f>=0 && f<60) ? "yes" : "no"}')"
+
+# Devices and modules, from a copy of /sys that has some. The second program of the build looks there.
+system=$bin/test-system
+rm -rf "$system"; mkdir -p "$system/proc" "$system/sys/bus/pci/devices/0000:00:1f.2" "$system/sys/bus/pci/devices/0000:00:02.0" "$system/sys/bus/usb/devices/1-1" "$system/sys/bus/usb/devices/1-1:1.0"
+attribute() { printf '%s\n' "$2" >"$system/sys/bus/$1"; }
+attribute "pci/devices/0000:00:1f.2/vendor" 0x8086; attribute "pci/devices/0000:00:1f.2/device" 0x2922
+attribute "pci/devices/0000:00:1f.2/class" 0x010601; attribute "pci/devices/0000:00:1f.2/revision" 0x02
+attribute "pci/devices/0000:00:1f.2/subsystem_vendor" 0x1af4; attribute "pci/devices/0000:00:1f.2/subsystem_device" 0x1100
+ln -s ../../../../bus/pci/drivers/ahci "$system/sys/bus/pci/devices/0000:00:1f.2/driver"
+attribute "pci/devices/0000:00:02.0/vendor" 0x1234; attribute "pci/devices/0000:00:02.0/device" 0x1111
+attribute usb/devices/1-1/idVendor 046d; attribute usb/devices/1-1/idProduct c52b; attribute usb/devices/1-1/busnum 1
+attribute usb/devices/1-1/devnum 12; attribute usb/devices/1-1/speed 1.5; attribute usb/devices/1-1/bDeviceClass e0
+attribute usb/devices/1-1/product "$(printf 'caf\351')"; attribute usb/devices/1-1/manufacturer Logitech
+printf 'ext4 1000 2 - Live 0x0\nmbcache 16384 1 ext4,ext2, Live 0x0\nold 5 0 [permanent], Unloading 0x0\n' >"$system/proc/modules"
+mkdir -p "$system/usr/share/misc" "$system/usr/share/hwdata"
+printf '# a list\n1234  Other\n\t2922  Wrong\n8086  Intel Corporation\n\t2918  LPC\n\t2922  82801IR SATA\n\t\t1af4 1100  A board\n9999  Last\n' >"$system/usr/share/misc/pci.ids"
+printf '046d  Logitech, Inc.\n\tc52b  Unifying Receiver\n' >"$system/usr/share/hwdata/usb.ids"
+of_the_copy() { tool=$1; shift; "$bin/$program-with-test-system" "$tool" | "$bin/values" "$@" | tr '\0' '|'; }
+is "lspci: the numbers" "0000:00:02.0|4660|4369|0|0||||0000:00:1f.2|32902|10530|67073|2|6900|4352|ahci|" "$(of_the_copy lspci slot vendor_id device_id class_id revision subsystem_vendor_id subsystem_device_id driver)"
+is "lspci: a name comes from the lines of its vendor" "Other||Intel Corporation|82801IR SATA|" "$(of_the_copy lspci vendor device)"
+is "lsusb: a device and not its interfaces" "1-1|1|12|1133|50475|224|1.5|Logitech|Logitech, Inc.|Unifying Receiver|" "$(of_the_copy lsusb port bus number vendor_id product_id class_id megabits_per_second manufacturer vendor_name product_name)"
+is "lsusb: a name that is no UTF-8 comes as bytes" 1 "$("$bin/$program-with-test-system" lsusb | "$bin/show" --raw | grep -c "\"product\": h'636166e9'")"
+is "lsmod" 'ext4|1000|2|[]|live|mbcache|16384|1|["ext4", "ext2"]|live|old|5|0|[]|unloading|' "$(of_the_copy lsmod name size uses used_by state)"
+is "devices and modules have their tags" "103701( 103701( 103801( 103601( 103601( 103601( " "$(for t in lspci lsusb lsmod; do "$bin/$program-with-test-system" $t | tags; done)"
 
 # One program
 is "the program ls is ls with the switch" "$("$bin/ls" "$work/d" | "$bin/show" --raw)" "$(env -u TYPED_PIPE "$bin/$program" ls "$work/d" | "$bin/show" --raw)"

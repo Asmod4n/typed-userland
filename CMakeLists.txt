@@ -6,12 +6,14 @@ set(ORIGINAL_TOOLS_DIR "/usr/bin" CACHE PATH "The folder of the GNU tools that r
 
 set(ORIGINAL_ADMIN_TOOLS_DIR "/usr/sbin" CACHE PATH "The second folder, for a tool that the first one does not have")
 
-set(SYSTEM_ROOT "" CACHE PATH "A folder with a copy of /sys and /proc/modules, for tests")
+set(SYSTEM_ROOT "" CACHE PATH "A folder with a copy of /sys, /proc/modules, pci.ids and usb.ids in the place of the real ones")
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+# lightning-cbor uses it where it is there. Here a name of a file or of a device needs the check always.
+find_package(simdutf REQUIRED)
 add_subdirectory(${LIGHTNING_CBOR_DIR} lightning-cbor EXCLUDE_FROM_ALL)
 
 add_library(platform STATIC src/platform.cpp)
@@ -21,18 +23,28 @@ set(SECRETS_FILE "${CMAKE_CURRENT_BINARY_DIR}/secrets.cbor" CACHE PATH "The list
 set(TOOLS cut df du env find head id ls printenv ps show shuf sort stat tac tail uname uniq values wc where who
           date free git lsmod lsof lspci lsusb ss uptime vmstat)
 list(TRANSFORM TOOLS REPLACE "(.+)" "src/\\1.cpp" OUTPUT_VARIABLE SOURCES)
+# These read SYSTEM_ROOT, and the tests have a program of their own with another one.
+set(SOURCES_WITH_THE_ROOT src/lsmod.cpp src/lspci.cpp src/lsusb.cpp)
+list(REMOVE_ITEM SOURCES ${SOURCES_WITH_THE_ROOT})
 # One file does the work of several names.
 list(APPEND SOURCES src/digest.cpp src/from_json.cpp)
 list(APPEND TOOLS b2sum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum
                   findmnt ip journalctl lsblk lscpu systemctl top)
-add_executable(${PROJECT_NAME} src/main.cpp src/secrets.cpp ${SOURCES})
-target_compile_definitions(${PROJECT_NAME} PRIVATE PROGRAM_NAME="${PROJECT_NAME}" SYSTEM_ROOT="${SYSTEM_ROOT}" SECRETS_FILE="${SECRETS_FILE}")
-target_link_libraries(${PROJECT_NAME} PRIVATE platform lightning-cbor::cbor)
+add_library(common OBJECT src/main.cpp src/secrets.cpp ${SOURCES})
+target_compile_definitions(common PRIVATE PROGRAM_NAME="${PROJECT_NAME}" SECRETS_FILE="${SECRETS_FILE}")
+target_link_libraries(common PUBLIC platform lightning-cbor::cbor simdutf::simdutf)
+set(PROGRAM_FOR_THE_TESTS ${PROJECT_NAME}-with-test-system)
+add_executable(${PROJECT_NAME} ${SOURCES_WITH_THE_ROOT})
+add_executable(${PROGRAM_FOR_THE_TESTS} ${SOURCES_WITH_THE_ROOT})
+target_compile_definitions(${PROJECT_NAME} PRIVATE SYSTEM_ROOT="${SYSTEM_ROOT}")
+target_compile_definitions(${PROGRAM_FOR_THE_TESTS} PRIVATE SYSTEM_ROOT="${CMAKE_CURRENT_BINARY_DIR}/test-system")
+target_link_libraries(${PROJECT_NAME} PRIVATE common)
+target_link_libraries(${PROGRAM_FOR_THE_TESTS} PRIVATE common)
 foreach(tool ${TOOLS})
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
                        COMMAND ${CMAKE_COMMAND} -E create_symlink ${PROJECT_NAME} $<TARGET_FILE_DIR:${PROJECT_NAME}>/${tool})
 endforeach()
-foreach(target platform ${PROJECT_NAME})
+foreach(target platform common ${PROJECT_NAME} ${PROGRAM_FOR_THE_TESTS})
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
                                              -Wold-style-cast -Wuseless-cast -Werror)
 endforeach()

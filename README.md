@@ -107,7 +107,7 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
 - `lsof`: every open file of every process, with its working folder, its root folder and its executable. A file that is only mapped
   is not there.
 - `lspci`, `lsusb`, `lsmod`: every device and every module of the kernel. The names of devices come from `pci.ids` and `usb.ids`, where
-  the system has them.
+  the system has them. `-DSYSTEM_ROOT=/some/folder` lets them read a copy of `/sys`, `/proc/modules` and the two lists.
 - `vmstat`: one record with what the system has done since its start.
 - `where field eq|ne|lt|le|gt|ge|has value`: the value is read as the type of the field. For every other kind of field it
   is EDN, which names the type: `where ip eq "IP'192.0.2.1'"`. `eq` and `ne` take every kind.
@@ -128,6 +128,9 @@ A key and a value can be every item that CBOR has, and so can each item of the s
 Of a key that stands twice, every tool reads the first.
 
 ## Build
+
+It needs GCC 16, CMake, Ninja, lightning-cbor and [simdutf](https://github.com/simdutf/simdutf), for example the package
+`libsimdutf-dev`.
 
 ```
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-16 \

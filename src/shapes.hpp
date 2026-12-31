@@ -24,8 +24,10 @@ template <class Record> consteval std::string fields_of_the_type()
     std::string made;
     constexpr auto names = boost::pfr::names_as_array<Record>();
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-        ((made += (I == 0 ? "" : " ") + std::string{names[I]} + ":" +
-                  word_of<boost::pfr::tuple_element_t<I, Record>>()),
+        // append_range and not a std::string of the name: with the sanitizers, GCC cannot say at compile time
+        // that the address of the name is not null.
+        ((made += I == 0 ? "" : " ", made.append_range(names[I]), made += ":",
+          made += word_of<boost::pfr::tuple_element_t<I, Record>>()),
          ...);
     }(std::make_index_sequence<names.size()>{});
     return made;
