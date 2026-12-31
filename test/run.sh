@@ -358,6 +358,50 @@ done
 is "cat with no file is the original" "$(od -An -tx1 "$work/strange")" "$("$bin/cat" <"$work/strange" | od -An -tx1)"
 is "cat with an option is the original" "$(/usr/bin/cat -n "$work/some")" "$("$bin/cat" -n "$work/some")"
 
+# like
+like() { printf '%s' "$1" | "$bin/where" a like "$2" | "$bin/values" n | tr -d '\0'; }
+texts='{"n": 1, "a": ""} {"n": 2, "a": "a"} {"n": 3, "a": "ab"} {"n": 4, "a": "abcab"} {"n": 5, "a": "50%"} {"n": 6, "a": "x\\y"} {"n": 7, "a": "\u00fc"}'
+while read -r pattern expected; do is "like: $pattern" "$expected" "$(like "$texts" "$pattern")"; done <<'END'
+% 1234567
+%% 1234567
+a 2
+a% 234
+%b 34
+a%a
+a%b%b 4
+%b%%c% 4
+ab%ab 4
+_ 27
+_% 234567
+__ 3
+%\% 5
+%\\% 6
+A%
+END
+is "like: an empty pattern" 1 "$(like "$texts" '')"
+fault "like: one \\ at the end" "$bin/where" name like 'a\' <"$work/seq"
+is "like: a name in bytes, by its characters" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" name like 'f_v%' | names)"
+is "like: a character of two bytes in a name, and bytes that are no text" "12" "$(like "{\"n\": 1, \"a\": h'c3bc'} {\"n\": 2, \"a\": h'e9'} {\"n\": 3, \"a\": h'e9e9'}" _)"
+is "like: over the end of a line" 1 "$(like '{"n": 1, "a": "x\ny"}' 'x%y')"
+addresses="{\"n\": 1, \"a\": IP'192.0.2.7'} {\"n\": 2, \"a\": IP'192.0.18.1'} {\"n\": 3, \"a\": IP'10.0.0.1'} {\"n\": 4, \"a\": IP'2001:db8::1'} {\"n\": 5, \"a\": 54(h'00000000000000000000ffffc0000207')} {\"n\": 6, \"a\": IP'::1'}"
+while read -r pattern expected; do is "like: the network $pattern" "$expected" "$(like "$addresses" "$pattern")"; done <<'END'
+192.0.2.0/24 15
+192.0.0.0/19 125
+192.0.0.0/20 15
+0.0.0.0/0 1235
+192.0.2.7 15
+192.0.2.7/32 15
+192.0.2.6/31 15
+2001:db8::/32 4
+2001:db8::1/128 4
+::/0 456
+::1 6
+198.51.100.0/24
+END
+for pattern in 192.0.2.42/24 192.0.2.0/33 '192.%' "1.2.3.4', 5" ''; do refuses_the() { printf '%s' "$addresses" | "$bin/where" a like "$pattern"; }; fault "like: no network: $pattern" refuses_the; done
+network_field() { printf "{\"a\": IP'192.0.2.0/24'}" | "$bin/where" a like 192.0.2.0/24; }; fault "like: a network is no address" network_field
+fault "like: a number" "$bin/where" size like 5 <"$work/seq"
+
 # Open files, and the counters of the system
 /usr/bin/sleep 60 <"$work/d/five" 7>>"$work/log" 8<>"$work/log" & reader=$!
 sleep 0.1

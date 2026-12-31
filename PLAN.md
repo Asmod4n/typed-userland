@@ -9,7 +9,8 @@ Rewrite the command line tools that a person needs all the time, so that they pa
 - Without the switch `TYPED_PIPE=cbor` and without the tag, each tool does what it always did: the original from
   `/usr/bin` runs. Scripts keep working.
 - EDN starts with the same tag as text, `55799(`.
-- `grep` stays as it is, and no tool has a regular expression: `where` compares values.
+- `grep` stays as it is, and no tool has a regular expression: `where` compares values. `like` of SQL is the one
+  pattern (asked for by the owner on 2026-12-31). For an address it is a network.
 - A URL is shown as it is.
 - No module for a shell: `values` gives what every shell understands.
 - There is no negotiation of formats. Only the first tool of a pipe needs the switch.

@@ -1,4 +1,5 @@
-// where field eq|ne|lt|le|gt|ge|has value: passes the records whose field fits, byte for byte.
+// where field eq|ne|lt|le|gt|ge|has|like value: passes the records whose field fits, byte for byte.
+#include "like.hpp"
 #include "tool.hpp"
 #include "tools.hpp"
 
@@ -39,13 +40,16 @@ bool holds(const value &field, const value &part)
 void filter(const arguments &given, record_writer &output)
 {
     if (given.size() != 3)
-        throw std::invalid_argument{"use: where field eq|ne|lt|le|gt|ge|has value"};
+        throw std::invalid_argument{"use: where field eq|ne|lt|le|gt|ge|has|like value"};
     const field_name name{given.at(0)};
     const auto chosen = std::ranges::find(comparisons, given.at(1), &comparison::word);
     const bool asks_for_a_part = given.at(1) == "has";
-    if (!asks_for_a_part && chosen == comparisons.end())
+    std::optional<like_pattern> pattern;
+    if (given.at(1) == "like")
+        pattern.emplace(given.at(2));
+    if (!asks_for_a_part && !pattern && chosen == comparisons.end())
         throw std::invalid_argument{
-            std::format("{:?} is no comparison; use eq, ne, lt, le, gt, ge or has", given.at(1))};
+            std::format("{:?} is no comparison; use eq, ne, lt, le, gt, ge, has or like", given.at(1))};
 
     owned_item memory;
     bool a_record_came = false;
@@ -57,8 +61,13 @@ void filter(const arguments &given, record_writer &output)
         if (!field)
             continue;
         the_field_came = true;
-        const value literal = literal_for(*field, given.at(2), memory);
-        if (asks_for_a_part ? holds(*field, literal) : chosen->fits(*field, literal)) {
+        const auto fits = [&] {
+            if (pattern)
+                return pattern->fits(*field);
+            const value literal = literal_for(*field, given.at(2), memory);
+            return asks_for_a_part ? holds(*field, literal) : chosen->fits(*field, literal);
+        };
+        if (fits()) {
             output.write(*item);
             output.flush();
         }

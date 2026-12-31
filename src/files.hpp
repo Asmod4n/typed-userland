@@ -114,7 +114,8 @@ class file_writer
     unread_files unread_;
 };
 
-/// Opens a file for its bytes. A folder is an error here and not at the first read, which has no words for it.
+/// Opens a file for its bytes. A folder is an error here and not at the first read, which has no words for
+/// it.
 [[nodiscard]] inline std::ifstream opened(const std::string &path)
 {
     if (std::filesystem::is_directory(path))
@@ -126,8 +127,7 @@ class file_writer
 }
 
 /// Does the work for each file. One that cannot be read is an error record, and the others go on.
-template <class Work>
-void for_each_file(std::string_view tool, const arguments &files, const Work &work)
+template <class Work> void for_each_file(std::string_view tool, const arguments &files, const Work &work)
 {
     unread_files unread;
     for (const std::string_view file : files) {

@@ -113,6 +113,9 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
 - `vmstat`: one record with what the system has done since its start.
 - `where field eq|ne|lt|le|gt|ge|has value`: the value is read as the type of the field. For every other kind of field it
   is EDN, which names the type: `where ip eq "IP'192.0.2.1'"`. `eq` and `ne` take every kind.
+- `where field like pattern`: a pattern as in SQL for a text and a byte string: `%` is any number of characters, `_` is one, and `\`
+  takes the next one as it is. Upper and lower case differ. An address takes a network: `ss | where remote like 192.0.2.0/24`. A
+  network of version 4 has the addresses `::ffff:192.0.2.1` too, which a socket of version 6 has for a partner of version 4.
 - `sort [-r] field`: records without the field stand last. A list, a map and a tag have no order.
 - `field` is a name, or a path into a record: `size`, `user.name`, `$["a b"]`, `ages[-1]`. No wildcards. An argument that
   is no path is a key in EDN: `7`, `"h'ff'"`, `'[1, 2]'`.
