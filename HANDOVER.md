@@ -21,7 +21,7 @@ Do not put `build` into PATH for the tests: they use the plain `tail`, `sort` an
 
 ## State
 
-The program builds with GCC 16.0.1 and lightning-cbor 6c1aeee, and 274 of 274 tests are green in the build `Release`. There are tests
+The program builds with GCC 16.0.1 and lightning-cbor 6c1aeee, and 281 of 281 tests are green in the build `Release`. There are tests
 for the tags of the formats, and for `lsof`, `vmstat`, `lspci`, `lsusb` and `lsmod`. For the last three, the build makes a second program,
 `typed-userland-with-test-system`, which reads the folder `test-system` of the build in the place of `/sys`.
 
@@ -30,8 +30,9 @@ all records. It now goes out as a byte string. The check is `simdutf::validate_u
 
 ## Next steps
 
-1. Measure `ps` again. With the threads it took 13.2 ms for 92 processes and 765 threads. It now reads one more file and one more link
-   for each process.
+1. `ps` was measured: 5.1 ms for 84 processes and 157 threads. A search with `cat big.log | where text has word` in 200000 lines (15 MB)
+   takes about 40 ms, and `grep -nF` takes 3 ms. Most of it is the work of `where` for each record. A search in the whole block before a
+   record is made, as in ripgrep, took 8 ms in a trial.
 2. Run clang-tidy (`.clang-tidy`) and the check with Safe C++ (`safec++ -fsyntax-only`, see `test/safe_cxx.sh` in lightning-cbor).
 3. The session works with these tools itself. What it needs often and what has no typed tool yet comes next.
 

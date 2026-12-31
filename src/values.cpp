@@ -30,7 +30,6 @@ void give_the_values(const arguments &given, record_writer &)
             else
                 std::cout << text << '\0';
         }
-        std::cout.flush();
         if (!std::cout)
             throw std::runtime_error{"the output failed"};
     }

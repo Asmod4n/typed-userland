@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <iostream>
 #include <memory>
 #include <ranges>
 #include <span>
@@ -130,6 +131,23 @@ void become_the_original(std::string_view name, char *const *argv)
     const std::filesystem::path original = path_of_the_original(name);
     ::execv(original.c_str(), argv);
     throw std::system_error{errno, std::generic_category(), original.string()};
+}
+
+struct large_buffers::state {
+    static constexpr std::size_t size = 64UZ * 1024UZ;
+    __gnu_cxx::stdio_filebuf<char> for_the_input{stdin, std::ios::in, size};
+    __gnu_cxx::stdio_filebuf<char> for_the_output{stdout, std::ios::out, size};
+    std::streambuf *input_before = std::cin.rdbuf(&for_the_input);
+    std::streambuf *output_before = std::cout.rdbuf(&for_the_output);
+};
+
+large_buffers::large_buffers() : state_{std::make_unique<state>()} {}
+
+large_buffers::~large_buffers()
+{
+    std::cout.flush();
+    std::cin.rdbuf(state_->input_before);
+    std::cout.rdbuf(state_->output_before);
 }
 
 bool input_is_a_terminal() noexcept

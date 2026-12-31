@@ -43,6 +43,23 @@ class running_original
     std::unique_ptr<state> state_;
 };
 
+/// Gives std::cin and std::cout a buffer as large as a pipe is, as long as it lives. The usual one of 8 KiB
+/// wakes the reader of a pipe 8 times as often. At its end it writes what is left.
+class large_buffers
+{
+  public:
+    large_buffers();
+    large_buffers(const large_buffers &) = delete;
+    large_buffers &operator=(const large_buffers &) = delete;
+    large_buffers(large_buffers &&) = delete;
+    large_buffers &operator=(large_buffers &&) = delete;
+    ~large_buffers();
+
+  private:
+    struct state;
+    std::unique_ptr<state> state_;
+};
+
 [[nodiscard]] bool input_is_a_terminal() noexcept;
 
 enum class destination { terminal, file, pipe };

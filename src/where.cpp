@@ -67,10 +67,8 @@ void filter(const arguments &given, record_writer &output)
             const value literal = literal_for(*field, given.at(2), memory);
             return asks_for_a_part ? holds(*field, literal) : chosen->fits(*field, literal);
         };
-        if (fits()) {
+        if (fits())
             output.write(*item);
-            output.flush();
-        }
     }
     if (a_record_came && !the_field_came)
         name.throw_that_no_record_has_it();

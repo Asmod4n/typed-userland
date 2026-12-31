@@ -234,7 +234,9 @@ int run_and_report(role part, const call &from, const Work &work, std::string_vi
         if (the_original_works(part, from, known_option))
             become_the_original(from.name, from.for_the_original);
         std::ios::sync_with_stdio(false);
-        std::cin.tie(nullptr);
+        // std::cin stays tied to std::cout, so the output leaves whenever a tool waits for more of its input.
+        // A tool needs no flush of its own for that.
+        const large_buffers buffers;
         record_writer output;
         try {
             work(from.given, output);

@@ -16,7 +16,6 @@ void show_raw(item_reader &input)
             print_as_edn(std::cout, *item);
         else
             print_as_edn(std::cout, with_the_tag(*item));
-        std::cout.flush();
     }
     if (!has_written)
         print_as_edn(std::cout, no_records);

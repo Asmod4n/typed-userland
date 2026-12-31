@@ -409,6 +409,16 @@ is "show: a control character with a quote is an escape" '"a\"\u{1b}"' "$(printf
 is "show: two halves of a character with a quote in between are an escape" '"a\x{c3}\"\x{9b}"' "$(printf 'a\303"\233\n' >"$work/quote"; "$bin/cat" "$work/quote" | "$bin/show" text | tail -n +2)"
 is "show: no spaces at the end of a row" 0 "$("$bin/ls" "$work/d" | "$bin/show" size name | grep -c ' $')"
 
+# The output leaves when a tool waits, and nothing of it is lost
+for t in 'where size ge 0' 'cut size' 'uniq inode' 'values size'; do
+	{ "$bin/ls" "$work/d"; sleep 0.6; } | "$bin/${t%% *}" ${t#* } | { timeout 0.3 head -c 20 | wc -c >"$work/early"; cat >/dev/null; }
+	is "output before the input ends: $t" yes "$([ "$(cat "$work/early")" -gt 0 ] && echo yes)"
+done
+{ cat "$work/seq"; printf '\377'; } | "$bin/where" size ge 0 >"$work/hits" 2>/dev/null; is "the records before a broken item come" 7 "$(grep -c 100201 "$work/hits")"
+{ cat "$work/seq"; i=1; while [ $i -lt 300 ]; do tail -c +4 "$work/seq"; i=$((i + 1)); done; } >"$work/many"
+"$bin/where" size ge 0 <"$work/many" >/dev/full 2>"$work/err"; is "a full disk and many records" 2 $?
+is "many records, whole" "2100 $(od -An -tx1 "$work/many" | cksum)" "$("$bin/where" size ge 0 <"$work/many" | "$bin/wc" | "$bin/show" records | cells) $("$bin/where" size ge 0 <"$work/many" | od -An -tx1 | cksum)"
+
 # Open files, and the counters of the system
 /usr/bin/sleep 60 <"$work/d/five" 7>>"$work/log" 8<>"$work/log" & reader=$!
 sleep 0.1
