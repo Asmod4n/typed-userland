@@ -3,6 +3,7 @@
 bin=$(cd "$1" && pwd)
 program=$2
 work=$(mktemp -d)
+source_of_the_tests=$(cd "$(dirname "$0")" && pwd)
 failed=0
 is() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAULT $1"; printf 'expected: %s\ngot:      %s\n' "$2" "$3"; failed=1; fi; }
 refuses() { name=$1; shift; "$@" >"$work/out" 2>"$work/err" </dev/null; is "$name" 2 $?; cat "$work/err"; }
@@ -71,8 +72,8 @@ refuses "an unknown format" env TYPED_PIPE=json "$bin/ls"
 # {"user": {"name": "ann", "ages": [3, 40]}} and the same with "bob" and [5, 20]
 printf '\241\144user\242\144name\143ann\144ages\202\003\030\050' >"$work/ann"
 printf '\241\144user\242\144name\143bob\144ages\202\005\024' >"$work/bob"
-is "where: a path into a map" "$({ printf '\331\331\367'; cat "$work/bob"; } | od -An -tx1)" "$(cat "$work/ann" "$work/bob" | "$bin/where" user.name eq bob | od -An -tx1)"
-is "sort: a path into an array" "$({ printf '\331\331\367'; cat "$work/bob" "$work/ann"; } | od -An -tx1)" "$(cat "$work/ann" "$work/bob" | "$bin/sort" '$.user.ages[-1]' | od -An -tx1)"
+is "where: a path into a map" "$("$bin/show" --raw <"$work/bob")" "$(cat "$work/ann" "$work/bob" | "$bin/where" user.name eq bob | "$bin/show" --raw)"
+is "sort: a path into an array" "$(cat "$work/bob" "$work/ann" | "$bin/show" --raw)" "$(cat "$work/ann" "$work/bob" | "$bin/sort" '$.user.ages[-1]' | "$bin/show" --raw)"
 fault "a path that names a map" "$bin/where" user eq bob <"$work/ann"
 fault "a text that is no path" "$bin/where" 'user..name' eq bob <"$work/ann"
 fault "a wildcard" "$bin/sort" 'user.ages[*]' <"$work/ann"
@@ -130,8 +131,8 @@ is "a comment and an address in EDN" 1 "$(printf '# mine\n{"ip": IP%s} / home /\
 printf '{"n": 1}\n{"n": ' >"$work/cut.json"; fault "a text that is cut" "$bin/show" n <"$work/cut.json"
 is "elements that are no maps" '$ 1 [2, 3] x ' "$(printf '[1, [2, 3], "x"]' | "$bin/show" | sed 's/  *$//' | tr '\n' ' ')"
 is "the records before a fault come" "1" "$("$bin/head" -n 1 <"$work/cut.json" | "$bin/show" n | cells)"
-{ printf '{"n": 1}\n{"n"'; sleep 0.6; printf ': 2}\n'; } | "$bin/where" n ge 1 | { timeout 0.3 head -c 7 | wc -c >"$work/early"; cat >"$work/later"; }
-is "where passes a line of JSON before the input ends" "7 4" "$(cat "$work/early") $(wc -c <"$work/later" | tr -d ' ')"
+{ printf '{"n": 1}\n{"n"'; sleep 0.6; printf ': 2}\n'; } | "$bin/where" n ge 1 | { timeout 0.3 head -c 7 >"$work/early"; cat >"$work/later"; }
+is "where passes a line of JSON before the input ends" "7 2" "$(wc -c <"$work/early" | tr -d ' ') $(cat "$work/early" "$work/later" | "$bin/wc" | "$bin/show" records | cells)"
 is "a text in small blocks" "$("$bin/show" --raw <"$work/lines.json")" "$({ printf '{"n'; sleep 0.1; printf '": 1}\n\n{"n": '; sleep 0.1; printf '3}\n{"n": 2'; sleep 0.1; printf '}'; } | "$bin/show" --raw)"
 { printf '{"n": "'; head -c 5000000 /dev/zero | tr '\0' a; printf '"}'; } >"$work/long.json"; fault "an item of text that is too long" "$bin/show" n <"$work/long.json"
 { printf '\331\331\367'; cat "$work/seq"; } >"$work/tagged"
@@ -289,7 +290,7 @@ is "nothing before something" 7 "$({ TYPED_PIPE=cbor "$bin/ls" "$work/nothing" |
 is "no record in a file" "55799(undefined)" "$(TYPED_PIPE=cbor "$bin/ls" "$work/nothing" >"$work/none.edn"; cat "$work/none.edn")"
 is "EDN with the tag needs no switch" "7 7 0" "$("$bin/sort" size <"$work/list.edn" | "$bin/wc" | "$bin/show" records | cells) $(cat "$work/list.edn" | "$bin/sort" size | "$bin/wc" | "$bin/show" records | cells) $("$bin/tac" <"$work/none.edn" | "$bin/wc" | "$bin/show" records | cells)"
 is "EDN with no tag is text" "$(/usr/bin/tac "$work/lines.json")" "$("$bin/tac" <"$work/lines.json")"
-is "the tag stands once, before the first record" "1 1" "$(grep -c 55799 "$work/list.edn") $(head -n 1 "$work/list.edn" | grep -c '^55799(100201({')"
+is "the tag stands once, before the first record" "1 1" "$(grep -c 55799 "$work/list.edn") $(head -n 1 "$work/list.edn" | grep -c '^55799(100202({')"
 is "show writes no CBOR" "" "$("$bin/show" </dev/null | od -An -tx1)"
 printf '\247 2\n\247 1\n\253x\n' >"$work/latin1"
 is "Latin-1 text that starts like a map is text" "$(/usr/bin/sort <"$work/latin1" | od -An -tx1)" "$("$bin/sort" <"$work/latin1" | od -An -tx1)"
@@ -458,11 +459,11 @@ is "results and errors in one pipe" "2 1" "$("$bin/stat" "$work/d/five" /not/the
 
 # Each format has a tag
 tags() { "$bin/show" --raw | sed 's/^55799(//' | grep -oE '^[0-9]*\(?' | tr '\n' ' '; }
-is "ls, stat and find give one format" "100201( 100201( 100201( " "$("$bin/ls" "$work/tree/a/b" | tags)$("$bin/stat" "$work/d/five" | tags)$("$bin/find" "$work/d/five" | tags)"
-is "each record has the tag, not only the first" "100201( 100201( " "$("$bin/stat" "$work/d/five" "$work/d/big" | tags)"
-is "every filter keeps the tag" "100201( 100201( " "$("$bin/stat" "$work/d/five" "$work/d/big" "$work/d/five" | "$bin/where" size gt 0 | "$bin/sort" size | "$bin/uniq" name | "$bin/tac" | "$bin/head" -n 2 | "$bin/tail" -n 2 | "$bin/shuf" | tags)"
+is "ls, stat and find give one format" "100202( 100202( 100202( " "$("$bin/ls" "$work/tree/a/b" | tags)$("$bin/stat" "$work/d/five" | tags)$("$bin/find" "$work/d/five" | tags)"
+is "each record has the tag, not only the first" "100202( 100202( " "$("$bin/stat" "$work/d/five" "$work/d/big" | tags)"
+is "every filter keeps the tag" "100202( 100202( " "$("$bin/stat" "$work/d/five" "$work/d/big" "$work/d/five" | "$bin/where" size gt 0 | "$bin/sort" size | "$bin/uniq" name | "$bin/tac" | "$bin/head" -n 2 | "$bin/tail" -n 2 | "$bin/shuf" | tags)"
 is "cut takes the tag off" "" "$("$bin/stat" "$work/d/five" | "$bin/cut" size | tags | tr -d ' ')"
-is "an error has its tag" "100101( " "$("$bin/ls" /not/there 2>&1 >/dev/null | tags)"
+is "an error has its tag" "100102( " "$("$bin/ls" /not/there 2>&1 >/dev/null | tags)"
 is "a key that is no name, behind a tag" "5 " "$(printf '100201({7: 5})' | "$bin/values" 7 | tr '\0' ' ')"
 
 # A plain text goes into where with <, and each line is a record
@@ -479,7 +480,7 @@ TEXT
 )"
 is "lines: they come in parts" "1|2026-12|2|x|" "$({ printf 20; sleep 0.1; printf '26-12\n'; sleep 0.1; printf x; } | lines)"
 is "lines: a zero, and one that is no UTF-8" '"a\u{0}b" "caf\x{e9}" ' "$(printf 'a\000b\ncaf\351\n' | "$bin/where" 1 | "$bin/show" text | cells | tr '\n' ' ')"
-is "lines: the tag" "104002( " "$(echo a | "$bin/where" 1 | tags)"
+is "lines: the tag" "104003( " "$(echo a | "$bin/where" 1 | tags)"
 is "lines: no text" 'd9d9f7f7' "$("$bin/where" 1 </dev/null | od -An -tx1 | tr -d ' \n')"
 for each in '{"a": 1}' '[{"a": 1}]' '[ {"a": 1} ]' '100201({"a": 1})' '55799({"a": 1})' ' {"a": 1}'; do is "records and no lines: $each" 1 "$(printf '%s' "$each" | "$bin/where" "a = 1" | "$bin/values" a | tr -d '\0')"; done
 is "records and no lines: an empty array" 0 "$(echo '[]' | "$bin/where" 1 | "$bin/wc" | "$bin/show" records | cells)"
@@ -686,10 +687,34 @@ for t in 'where size ge 0' 'cut size' 'uniq inode' 'values size'; do
 	{ "$bin/ls" "$work/d"; sleep 0.6; } | "$bin/${t%% *}" ${t#* } | { timeout 0.3 head -c 20 | wc -c >"$work/early"; cat >/dev/null; }
 	is "output before the input ends: $t" yes "$([ "$(cat "$work/early")" -gt 0 ] && echo yes)"
 done
-{ cat "$work/seq"; printf '\377'; } | "$bin/where" size ge 0 >"$work/hits" 2>/dev/null; is "the records before a broken item come" 7 "$(grep -c 100201 "$work/hits")"
+{ cat "$work/seq"; printf '\377'; } | "$bin/where" size ge 0 >"$work/hits" 2>/dev/null; is "the records before a broken item come" 7 "$("$bin/wc" <"$work/hits" | "$bin/show" records | cells)"
 { cat "$work/seq"; i=1; while [ $i -lt 300 ]; do tail -c +4 "$work/seq"; i=$((i + 1)); done; } >"$work/many"
 "$bin/where" size ge 0 <"$work/many" >/dev/full 2>"$work/err"; is "a full disk and many records" 2 $?
 is "many records, whole" "2100 $(od -An -tx1 "$work/many" | cksum)" "$("$bin/where" size ge 0 <"$work/many" | "$bin/wc" | "$bin/show" records | cells) $("$bin/where" size ge 0 <"$work/many" | od -An -tx1 | cksum)"
+
+# Behind the tag of a format, a record is the array of cbor::schema. As EDN it has the names, and it comes back the same
+for t in 'ls '"$work/d" 'du '"$work/d" df ps id who uname env wc date free uptime ss vmstat lsmod lsof 'sha256sum '"$work/d/five" 'git log -n 3' 'git status'; do
+	(cd "$source_of_the_tests" && TYPED_PIPE=cbor "$bin/${t%% *}" $(case $t in *' '*) echo "${t#* }";; esac) 2>/dev/null </dev/null | cat >"$work/schema")
+	is "schema to EDN and back: $t" "$(cksum <"$work/schema")" "$(TYPED_PIPE=edn "$bin/head" -n 99999 <"$work/schema" | cat | TYPED_PIPE=cbor "$bin/head" -n 99999 | cat | cksum)"
+done
+for w in 'file' 'folder' 'unknown'; do is "a word on the wire is a number: $w" "$w" "$("$bin/stat" "$work/d/five" | TYPED_PIPE=edn "$bin/head" | cat | sed "s/\"type\": \"file\"/\"type\": \"$w\"/" | "$bin/values" type | tr -d '\0')"; done
+is "a word that the format does not have keeps the record" "door|100202|" "$("$bin/stat" "$work/d/five" | TYPED_PIPE=edn "$bin/head" | cat | sed 's/"type": "file"/"type": "door"/' >"$work/door"; "$bin/values" type <"$work/door" | tr '\0' '|'; "$bin/show" --raw <"$work/door" | grep -o 100202 | head -n 1 | tr '\n' '|')"
+is "a field more than the format has does not get lost" "5|7|" "$("$bin/stat" "$work/d/five" | TYPED_PIPE=edn "$bin/head" | cat | sed 's/"hidden"/"mine": 7, "hidden"/' | "$bin/values" size mine | tr '\0' '|')"
+"$bin/stat" "$work/d/five" | cat >"$work/schema"
+for n in 9 40 100 200; do head -c $n "$work/schema" >"$work/short"; fault "a record that ends too early: $n" "$bin/show" name <"$work/short"; done
+is "a changed byte is an error or a value, and never a crash" 0 "$(i=8; while [ $i -lt 200 ]; do { head -c $i "$work/schema"; printf '\377'; tail -c +$((i + 2)) "$work/schema"; } | "$bin/show" --raw >/dev/null 2>&1; c=$?; [ $c -eq 0 ] || [ $c -eq 2 ] || echo $i $c; i=$((i + 9)); done | wc -l | tr -d ' ')"
+
+# The names of the fields of a free record stand once, before the first record of their shape
+printf '{"a": 1, "b": "x"}\n{"a": 2, "b": "y"}' | "$bin/cut" a b | cat >"$work/shape"
+printf '{"c": 5}\n{"a": 7, "b": "z"}' | "$bin/cut" a b c | cat >"$work/shapes"
+is "the names stand once" 1 "$(grep -ao '"a", "b"' "$work/shape" | wc -l | tr -d ' ')"
+is "two streams with one shape, and one with others" "1|x||2|y||||5|7|z||1|x||2|y||" "$(cat "$work/shape" "$work/shapes" "$work/shape" | "$bin/values" a b c | tr '\0' '|')"
+is "the names are no record" 2 "$("$bin/wc" <"$work/shape" | "$bin/show" records | cells)"
+is "each filter gives the names again" "2|1|" "$(cat "$work/shape" "$work/shape" | "$bin/where" a ge 1 | "$bin/sort" -r a | "$bin/uniq" b | "$bin/head" -n 2 | "$bin/values" a | tr '\0' '|')"
+LC_ALL=C sed 's/"a", "b"/"a", "c"/' "$work/shape" >"$work/changed"
+cat "$work/shape" "$work/changed" >"$work/both_shapes"; fault "two lists of names with one number" "$bin/show" <"$work/both_shapes"
+LC_ALL=C sed 's/\["a", "b"\]/[["a"     /' "$work/shape" >"$work/changed"; fault "names that are no list" "$bin/show" <"$work/changed"
+{ head -c 3 "$work/shape"; tail -c +34 "$work/shape"; } >"$work/changed"; fault "a record with no names before it" "$bin/show" <"$work/changed"; cat "$work/err"
 
 # Open files, and the counters of the system
 /usr/bin/sleep 60 <"$work/d/five" 7>>"$work/log" 8<>"$work/log" & reader=$!
@@ -726,7 +751,7 @@ is "lspci: a name comes from the lines of its vendor" "Other||Intel Corporation|
 is "lsusb: a device and not its interfaces" "1-1|1|12|1133|50475|224|1.5|Logitech|Logitech, Inc.|Unifying Receiver|" "$(of_the_copy lsusb port bus number vendor_id product_id class_id megabits_per_second manufacturer vendor_name product_name)"
 is "lsusb: a name that is no UTF-8 comes as bytes" 1 "$("$bin/$program-with-test-system" lsusb | "$bin/show" --raw | grep -c "\"product\": h'636166e9'")"
 is "lsmod" 'ext4|1000|2|[]|live|mbcache|16384|1|["ext4", "ext2"]|live|old|5|0|[]|unloading|' "$(of_the_copy lsmod name size uses used_by state)"
-is "devices and modules have their tags" "103701( 103701( 103801( 103601( 103601( 103601( " "$(for t in lspci lsusb lsmod; do "$bin/$program-with-test-system" $t | tags; done)"
+is "devices and modules have their tags" "103702( 103702( 103802( 103602( 103602( 103602( " "$(for t in lspci lsusb lsmod; do "$bin/$program-with-test-system" $t | tags; done)"
 
 # One program
 is "the program ls is ls with the switch" "$("$bin/ls" "$work/d" | "$bin/show" --raw)" "$(env -u TYPED_PIPE "$bin/$program" ls "$work/d" | "$bin/show" --raw)"

@@ -3,6 +3,8 @@
 #ifndef TYPED_STREAM_HPP
 #define TYPED_STREAM_HPP
 
+#include "foreign.hpp"
+#include "formats.hpp"
 #include "lines.hpp"
 
 #include <cbor/doc_end.hpp>
@@ -49,6 +51,7 @@ inline constexpr std::string_view head_of_self_described_cbor = "\xd9\xd9\xf7";
 
 /// The tools write this where they have no record, because the tag needs an item: 55799(undefined).
 inline constexpr std::string_view no_records = "\xd9\xd9\xf7\xf7";
+inline constexpr std::string_view no_records_in_edn = "55799(undefined)";
 
 /// Says that an input holds records of CBOR, from its first characters. Only the tag says it for certain: a
 /// text in an old character set can start with the byte of a map.
@@ -98,11 +101,15 @@ enum class plain_text : std::uint8_t { is_a_fault, is_lines };
     return digits > 0 ? text.at(digits) == '(' : text.starts_with('{');
 }
 
-[[nodiscard]] inline std::vector<char> with_the_tag(std::span<const char> item)
+/// The first three bits of an array are 100 (RFC 8949, section 3.1).
+[[nodiscard]] constexpr bool has_an_array_behind_its_tag(std::span<const char> item) noexcept
 {
-    std::vector<char> made(std::from_range, head_of_self_described_cbor);
-    made.append_range(item);
-    return made;
+    constexpr std::uint8_t first_array = 0x80;
+    constexpr std::uint8_t last_array = 0x9f;
+    if (item.size() <= size_of_a_head)
+        return false;
+    const auto byte = std::bit_cast<std::uint8_t>(item.subspan(size_of_a_head).front());
+    return byte >= first_array && byte <= last_array;
 }
 
 /// The tag changes no meaning, so every tool sees the record without it.
@@ -152,19 +159,25 @@ class item_reader
         for (;;) {
             const std::span<const char> rest = std::span<const char>{buffer_}.subspan(used_);
             if (!rest.empty()) {
-                const cbor::decode_result item = cbor::doc_end(rest);
+                const std::span<const char> record = without_the_tag(rest);
+                const std::size_t start = rest.size() - record.size();
+                cbor::decode_result item = is_of_the_tools(record) ? check(record) : cbor::doc_end(rest);
+                if (is_of_the_tools(record))
+                    item.offset += start;
                 if (item) {
                     const std::span<const char> whole = rest.first(item.offset);
-                    if (std::string_view{whole} == no_records) {
-                        used_ += item.offset;
-                        continue;
-                    }
-                    const std::span<const char> record = without_the_tag(whole);
                     used_ += item.offset;
-                    return record;
+                    if (std::string_view{whole} == no_records || starts_a_shape(record))
+                        continue;
+                    if (is_of_the_tools(record))
+                        return whole.subspan(start);
+                    foreign_.clear();
+                    foreign::take(without_the_tag(whole), foreign_);
+                    return foreign_;
                 }
                 if (item.ec != cbor::errc::unexpected_end)
-                    throw_for(item, "is not well-formed CBOR");
+                    throw_for(item, is_of_the_tools(record) ? "holds a record that is not of its format"
+                                                            : "is not well-formed CBOR");
                 if (rest.size() >= greatest_size_of_an_item)
                     throw_for(item, "holds an item larger than 1 MiB");
             }
@@ -177,6 +190,20 @@ class item_reader
     }
 
   private:
+    /// Behind the tag of a format, a record of these tools is an array, and one of somebody else has names.
+    [[nodiscard]] static bool is_of_the_tools(std::span<const char> item) noexcept
+    {
+        return starts_a_free_record(item) || starts_a_shape(item) || (format_of(item) != nullptr && has_an_array_behind_its_tag(item));
+    }
+    [[nodiscard]] static cbor::decode_result check(std::span<const char> item)
+    {
+        if (starts_a_free_record(item))
+            return check_a_free_record(item);
+        if (starts_a_shape(item))
+            return learn_the_shape(item);
+        return format_of(item)->check(item);
+    }
+
     [[noreturn]] void throw_for(const cbor::decode_result &at, const char *what) const
     {
         throw std::runtime_error{std::format("the input {}, see byte {}: {}", what,
@@ -349,6 +376,8 @@ class item_reader
     plain_text other_text_;
     std::optional<lines_of_a_text> lines_;
     std::vector<char> buffer_;
+    /// The last item that did not come from these tools, as they pass it.
+    std::vector<char> foreign_;
     std::array<char, size_of_a_read> chunk_{};
     memory_for_an_item memory_;
     std::optional<cbor::edn_stream_parser> text_;

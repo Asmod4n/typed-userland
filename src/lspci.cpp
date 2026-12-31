@@ -29,8 +29,8 @@ void list_the_devices(const arguments &given, record_writer &output)
             .device_id = *number,
             .class_id = number_of_an_attribute(device, "class").value_or(0),
             .revision = number_of_an_attribute(device, "revision").value_or(0),
-            .subsystem_vendor_id = number_of_an_attribute(device, "subsystem_vendor"),
-            .subsystem_device_id = number_of_an_attribute(device, "subsystem_device"),
+            .subsystem_vendor_id = fixed(number_of_an_attribute(device, "subsystem_vendor")),
+            .subsystem_device_id = fixed(number_of_an_attribute(device, "subsystem_device")),
             .vendor = name_from(names.vendor),
             .device = name_from(names.device),
             .driver = has_none ? std::nullopt : std::optional{driver.filename().string()}});

@@ -156,7 +156,7 @@ secret_finder::secret_finder(std::istream &list)
     item_reader input{list};
     while (const std::optional<std::span<const char>> item = input.next()) {
         rules_of_a_program rules;
-        const cbor::decode_result read = cbor::structs::decode(*item, rules);
+        const cbor::decode_result read = cbor::schema::decode(*item, rules);
         if (!read)
             throw std::runtime_error{
                 std::format("the list of the secrets holds no rules, see byte {} of an item: {}", read.offset,

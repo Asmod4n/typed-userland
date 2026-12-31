@@ -157,26 +157,27 @@ class journal_line
   public:
     explicit journal_line(bool shows_secrets) : shows_secrets_{shows_secrets} {}
 
-    void write(record line, record_writer &output)
+    /// Changes the values of one line.
+    void work_on(std::span<const value> keys, std::span<value> all) const
     {
-        for (auto &[key, held] : line) {
-            const std::optional<std::string_view> name = read_as<std::string_view>(key);
-            const std::optional<std::string_view> text = read_as<std::string_view>(held);
-            if (name && name->ends_with("CMDLINE")) {
-                hide(text, held);
-            } else if (name && (name->ends_with("ENVIRON") || (text && is_a_secret(*name, *text)))) {
+        for (const auto &[key, held] : std::views::zip(keys, all)) {
+            const auto *const name = std::get_if<std::string_view>(&key);
+            const auto *const text = std::get_if<std::string_view>(&held);
+            if (name == nullptr)
+                continue;
+            if (name->ends_with("CMDLINE")) {
+                hide(text == nullptr ? std::nullopt : std::optional{*text}, held);
+            } else if (name->ends_with("ENVIRON") || (text != nullptr && is_a_secret(*name, *text))) {
                 // The dump of a program that ended has its whole environment in one text.
                 hide(std::nullopt, held);
-            } else if (name && text && name->ends_with("_REALTIME_TIMESTAMP")) {
+            } else if (text != nullptr && name->ends_with("_REALTIME_TIMESTAMP")) {
                 const auto count = number_from<std::int64_t>(*text);
                 if (const auto time = count ? time_of(std::chrono::sys_time<std::chrono::microseconds>{
                                                   std::chrono::microseconds{*count}})
                                             : std::nullopt)
-                    held = made_from(*time);
+                    held = *time;
             }
         }
-        output.write_record_of_an_original(place_of_an_original("journal"), line);
-        made_.clear();
     }
 
   private:
@@ -186,26 +187,17 @@ class journal_line
     }
 
     /// The arguments are one text here, as behind `sh -c`. A value that is no text is hidden as a whole.
-    void hide(std::optional<std::string_view> text, any_item &held)
+    void hide(std::optional<std::string_view> text, value &held) const
     {
         const std::array<std::string_view, 3> as_a_shell_runs_it{"sh", "-c", text.value_or("")};
         const std::vector<parts> found = secrets_.arguments(as_a_shell_runs_it);
         const bool has_a_secret = !text || std::ranges::any_of(found.back(), &part::is_secret);
         if (has_a_secret && !shows_secrets_)
-            held = made_from(secret{});
-    }
-
-    template <class T> any_item made_from(const T &made)
-    {
-        std::vector<char> item;
-        cbor::structs::encode(item, made);
-        return item_in(made_.emplace_back(std::move(item)));
+            held = secret_view{};
     }
 
     bool shows_secrets_;
     secret_finder secrets_ = finder_with_the_list_of_this_system();
-    /// The new values of one line. A vector that moves keeps its bytes where they are.
-    std::vector<std::vector<char>> made_;
 };
 
 void pass_on(const tool_with_json &tool, const arguments &given, record_writer &output)
@@ -222,28 +214,33 @@ void pass_on(const tool_with_json &tool, const arguments &given, record_writer &
     const std::size_t place = tool.place_for(given);
     running_original original{tool.name, asked};
     item_reader input{original.output()};
-    while (const std::optional<std::span<const char>> item = input.next()) {
-        const std::optional<record> fields = fields_in(*item);
-        if (!fields)
+    const std::uint32_t kind = every_kind.at(place).tag;
+    const auto write = [&](std::span<const char> item) {
+        if (!is_a_record(item))
             throw std::runtime_error{std::format("{} gave an item that is no record", tool.name)};
-        if (journal) {
-            journal->write(*fields, output);
-            output.flush();
-            continue;
-        }
+        const fields_of_a_record fields = fields_of(item);
         // Some versions of ip write an empty object for each interface that the options leave out.
-        if (fields->size() == 0)
-            continue;
-        if (tool.list.empty()) {
-            output.write_record_of_an_original(place, item_in(*item));
+        if (fields.keys.empty() && !journal)
+            return;
+        std::vector<value> held(std::from_range, fields.held | std::views::transform(&owned_value::held));
+        if (journal)
+            journal->work_on(fields.keys, held);
+        output.write_as_it_came(kind, text_of_the_shape(fields.keys), held);
+        if (journal)
+            output.flush();
+    };
+    const std::optional<field_name> name =
+        tool.list.empty() ? std::nullopt : std::optional{field_name::of_the_key(tool.list)};
+    while (const std::optional<std::span<const char>> item = input.next()) {
+        if (!name) {
+            write(*item);
             continue;
         }
-        const std::optional<any_item> list = field_name{tool.list}.find_in(*item);
-        const auto elements = list ? read_as<std::vector<any_item>>(*list) : std::nullopt;
-        if (!elements)
+        const std::optional<owned_value> found = name->find_in(*item);
+        const auto *const list = found ? std::get_if<other_item>(&found->held) : nullptr;
+        if (list == nullptr || list->kind != other_kind::list)
             throw std::runtime_error{std::format("{} gave no list with the name {:?}", tool.name, tool.list)};
-        for (const any_item &each : *elements)
-            output.write_record_of_an_original(place, each);
+        std::ranges::for_each(foreign::elements_of(*list), write);
     }
     original.finish();
 }

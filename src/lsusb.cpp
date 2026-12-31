@@ -36,7 +36,7 @@ void list_the_devices(const arguments &given, record_writer &output)
             .serial = serial.transform(text_in_utf_8),
             .vendor_name = names.vendor.transform(text_in_utf_8),
             .product_name = names.device.transform(text_in_utf_8),
-            .megabits_per_second = number_from<double>(attribute_in(device, "speed").value_or(""))});
+            .megabits_per_second = fixed(number_from<double>(attribute_in(device, "speed").value_or("")))});
     }
 }
 

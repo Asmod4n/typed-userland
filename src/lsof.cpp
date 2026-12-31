@@ -27,14 +27,14 @@ class file_lister
         const records::open_file of_this_process{.process = id,
                                                  .process_name = bytes_of(name),
                                                  .user = user_id ? users_.of(*user_id) : std::nullopt,
-                                                 .user_id = user_id,
+                                                 .user_id = fixed(user_id),
                                                  .use = {},
                                                  .descriptor = {},
                                                  .reads = {},
                                                  .writes = {},
                                                  .target = {}};
-        for (const auto &[file, use] : {std::pair{"cwd", "working folder"}, std::pair{"root", "root folder"},
-                                        std::pair{"exe", "executable"}}) {
+        for (const auto &[file, use] : {std::pair{"cwd", use_of_a_file::working_folder}, std::pair{"root", use_of_a_file::root_folder},
+                                        std::pair{"exe", use_of_a_file::executable}}) {
             records::open_file made = of_this_process;
             made.use = use;
             write_the_target(folder / file, made);
@@ -43,8 +43,8 @@ class file_lister
         for (std::filesystem::directory_iterator each{folder / "fd", is_hidden}, end; each != end;
              each.increment(is_hidden)) {
             records::open_file made = of_this_process;
-            made.use = "descriptor";
-            made.descriptor = number_from<std::uint32_t>(each->path().filename().string());
+            made.use = use_of_a_file::descriptor;
+            made.descriptor = fixed(number_from<std::uint32_t>(each->path().filename().string()));
             // The permissions of this link say how the file is open (proc_pid_fd(5)).
             std::error_code has_closed;
             const std::filesystem::perms permissions = each->symlink_status(has_closed).permissions();
@@ -53,8 +53,8 @@ class file_lister
             const auto has = [permissions](std::filesystem::perms which) {
                 return (permissions & which) != std::filesystem::perms::none;
             };
-            made.reads = has(std::filesystem::perms::owner_read);
-            made.writes = has(std::filesystem::perms::owner_write);
+            made.reads = {true, has(std::filesystem::perms::owner_read)};
+            made.writes = {true, has(std::filesystem::perms::owner_write)};
             write_the_target(each->path(), made);
         }
     }

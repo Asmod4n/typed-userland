@@ -66,21 +66,22 @@ void filter(const arguments &given, record_writer &output)
         throw std::invalid_argument{
             std::format("{:?} is no comparison; use eq, ne, lt, le, gt, ge, has or like", given.at(1))};
 
-    owned_item memory;
+    owned_value memory;
     bool a_record_came = false;
     bool the_field_came = false;
     item_reader input{std::cin, plain_text::is_lines};
     while (const std::optional<std::span<const char>> item = input.next()) {
         a_record_came = true;
-        const std::optional<value> field = name.value_in(*item);
-        if (!field)
+        const std::optional<owned_value> found = name.find_in(*item);
+        if (!found)
             continue;
+        const value &field = found->held;
         the_field_came = true;
         const auto fits = [&] {
             if (pattern)
-                return pattern->fits(*field);
-            const value literal = literal_for(*field, given.at(2), memory);
-            return asks_for_a_part ? holds(*field, literal) : chosen->fits(*field, literal);
+                return pattern->fits(field);
+            const value literal = literal_for(field, given.at(2), memory);
+            return asks_for_a_part ? holds(field, literal) : chosen->fits(field, literal);
         };
         if (fits())
             output.write(*item);

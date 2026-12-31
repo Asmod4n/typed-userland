@@ -18,7 +18,9 @@ void answer(const arguments &given, record_writer &output)
         throw std::invalid_argument{
             "use: tuql select name, resident from ps where user = root, or as one text: tuql "
             "\"select name, resident from ps where user = ?\" root"};
-    const auto write = [&output](const record &made) { output.write_fields(made); };
+    const auto write = [&output](std::string_view shape, std::span<const value> made) {
+        output.write_fields(0, shape, made);
+    };
     if (starts_with_a_select(given.front()) || starts_behind_the_select(given.front())) {
         const sql_of_words made = sql_from_words(given, words::of_a_statement);
         return give_the_answer(made.text, made.values, write);

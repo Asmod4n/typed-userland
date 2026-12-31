@@ -10,13 +10,13 @@ using namespace typed;
 /// The place of each value in a line. Behind them stands the address, which only root sees.
 enum class place : std::uint8_t { name = 0, size = 1, uses = 2, used_by = 3, state = 4 };
 
-std::string_view word_for(std::string_view state)
+state_of_a_module word_for(std::string_view state)
 {
     if (state == "Live")
-        return "live";
+        return state_of_a_module::live;
     if (state == "Loading")
-        return "loading";
-    return state == "Unloading" ? "unloading" : "unknown";
+        return state_of_a_module::loading;
+    return state == "Unloading" ? state_of_a_module::unloading : state_of_a_module::unknown;
 }
 
 void list_the_modules(const arguments &given, record_writer &output)

@@ -22,9 +22,9 @@ void give_the_values(const arguments &given, record_writer &)
     while (const std::optional<std::span<const char>> item = input.next()) {
         a_record_came = true;
         for (const auto &[name, the_field_came] : std::views::zip(names, came)) {
-            const std::optional<any_item> field = name.find_in(*item);
+            const std::optional<owned_value> field = name.find_in(*item);
             the_field_came = the_field_came || field.has_value();
-            const std::string text = field.transform(text_for_a_shell).value_or("");
+            const std::string text = field ? text_for_a_shell(field->held) : std::string{};
             if (a_person_reads)
                 std::println(std::cout, "{}", made_safe(text));
             else

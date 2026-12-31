@@ -33,6 +33,14 @@ template <class Record> consteval std::string fields_of_the_type()
     return made;
 }
 
+template <one_of_a_few_words T> consteval std::string words_with_a_bar()
+{
+    std::string made;
+    for (const std::string_view word : words_for<T>)
+        ((made += made.empty() ? "" : "|")).append_range(word);
+    return made;
+}
+
 template <class T> struct word_for_a_type {
     static consteval std::string make()
     {
@@ -48,6 +56,8 @@ template <class T> struct word_for_a_type {
             return "text";
         else if constexpr (std::same_as<T, bytes> || std::same_as<T, std::vector<std::byte>>)
             return "bytes";
+        else if constexpr (one_of_a_few_words<T>)
+            return "<" + words_with_a_bar<T>() + ">";
         else
             return "{" + fields_of_the_type<T>() + "}";
     }
@@ -55,14 +65,11 @@ template <class T> struct word_for_a_type {
 template <class Duration> struct word_for_a_type<std::chrono::sys_time<Duration>> {
     static consteval std::string make() { return "time"; }
 };
-template <> struct word_for_a_type<cbor::ip_address> {
-    static consteval std::string make() { return "52(bytes)|54(bytes)"; }
-};
 template <std::size_t N> struct word_for_a_type<std::array<std::byte, N>> {
     static consteval std::string make() { return "bytes"; }
 };
-template <> struct word_for_a_type<any_item> {
-    static consteval std::string make() { return "any"; }
+template <class Key, class Held> struct word_for_a_type<std::map<Key, Held>> {
+    static consteval std::string make() { return "{" + word_of<Key>() + ":" + word_of<Held>() + "}"; }
 };
 template <class T> struct word_for_a_type<std::optional<T>> {
     static consteval std::string make() { return word_of<T>() + "?"; }
@@ -71,6 +78,12 @@ template <class T>
     requires(!std::same_as<T, std::byte>)
 struct word_for_a_type<std::vector<T>> {
     static consteval std::string make() { return "[" + word_of<T>() + "]"; }
+};
+template <class T> struct word_for_a_type<fixed_optional<T>> {
+    static consteval std::string make() { return word_of<T>() + "?"; }
+};
+template <> struct word_for_a_type<ip_address> {
+    static consteval std::string make() { return "52(bytes)|54(bytes)"; }
 };
 template <class First, class... Rest> struct word_for_a_type<std::variant<First, Rest...>> {
     static consteval std::string make() { return (word_of<First>() + ... + ("|" + word_of<Rest>())); }

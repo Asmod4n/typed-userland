@@ -8,11 +8,11 @@ namespace
 
 using namespace typed;
 
-bool both_are_equal(const std::optional<value> &left, const std::optional<value> &right)
+bool both_are_equal(const std::optional<owned_value> &left, const std::optional<owned_value> &right)
 {
     if (!left || !right)
         return left.has_value() == right.has_value();
-    return are_equal(*left, *right);
+    return are_equal(left->held, right->held);
 }
 
 void drop_the_repeated(const arguments &given, record_writer &output)
@@ -26,7 +26,7 @@ void drop_the_repeated(const arguments &given, record_writer &output)
             !last.empty() &&
             (names.empty() ? std::ranges::equal(last, *item)
                            : std::ranges::all_of(names, [&](const field_name &name) {
-                                 return both_are_equal(name.value_in(last), name.value_in(*item));
+                                 return both_are_equal(name.find_in(last), name.find_in(*item));
                              }));
         if (is_repeated)
             continue;

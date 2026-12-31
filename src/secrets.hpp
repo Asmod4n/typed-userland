@@ -30,13 +30,7 @@ struct part {
 };
 using parts = std::vector<part>;
 
-/// What the list has for one program.
-struct rules_of_a_program {
-    std::string program;
-    std::map<std::string, std::string> arguments;
-    std::optional<std::vector<std::string>> attached;
-    std::optional<std::map<std::string, std::string>> environment;
-};
+using records::rules_of_a_program;
 
 class secret_finder
 {

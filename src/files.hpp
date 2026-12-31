@@ -70,7 +70,7 @@ class file_writer
             output_.write_record(records::file{
                 .path = bytes_of(file.native()),
                 .name = bytes_of(name.native()),
-                .type = status.type,
+                .type = word_from<kind_of_a_file>(status.type).value_or(kind_of_a_file::unknown),
                 .hidden = name.native().starts_with('.') && name != "." && name != "..",
                 .permissions = status.permissions,
                 .user = users_.of(status.user_id),
@@ -82,10 +82,10 @@ class file_writer
                 .links = status.links,
                 .inode = status.inode,
                 .device = status.device,
-                .modified = status.modified,
-                .accessed = status.accessed,
-                .changed = status.changed,
-                .created = status.created,
+                .modified = fixed(status.modified),
+                .accessed = fixed(status.accessed),
+                .changed = fixed(status.changed),
+                .created = fixed(status.created),
                 .target = target.empty() ? std::nullopt : std::optional<bytes>{bytes_of(target.native())},
             });
         } catch (const std::system_error &error) {

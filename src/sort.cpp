@@ -9,7 +9,7 @@ using namespace typed;
 
 /// Both point into one of the items, which stay where they are until the end.
 struct row {
-    std::optional<value> key;
+    std::optional<owned_value> key;
     std::span<const char> item;
 };
 
@@ -25,7 +25,7 @@ void sort_the_records(const arguments &given, record_writer &output)
     std::vector<row> rows;
     rows.reserve(items.size());
     for (const std::vector<char> &item : items)
-        rows.push_back({name.value_in(item), item});
+        rows.push_back({name.find_in(item), item});
 
     const auto without_the_field =
         std::ranges::stable_partition(rows, [](const row &each) { return each.key.has_value(); });
@@ -33,7 +33,7 @@ void sort_the_records(const arguments &given, record_writer &output)
         name.throw_that_no_record_has_it();
     std::ranges::stable_sort(
         rows.begin(), without_the_field.begin(), [reversed](const row &left, const row &right) {
-            const std::strong_ordering order = order_of(left.key.value(), right.key.value());
+            const std::strong_ordering order = order_of(left.key.value().held, right.key.value().held);
             return reversed ? order > 0 : order < 0;
         });
     for (const row &each : rows)

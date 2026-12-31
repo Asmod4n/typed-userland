@@ -1,6 +1,6 @@
 // Every record that these tools make, each with its tag. A program in C++ that includes this file reads the
-// output of a tool as the struct: `typed::records::file file; cbor::structs::decode(item, file);`. The keys
-// of the map on the wire are the names of the members.
+// output of a tool as the struct: `typed::records::file file; cbor::schema::decode(item, file);`. Each member of
+// a fixed size stands at a place that the compiler knows, and each other one behind a table of places.
 //
 // The tag names one format and one version of it. A changed member is a new version: a new struct with the
 // next number, and a line in kinds.inc. A record that changed without them does not compile (shapes.hpp).
@@ -9,11 +9,11 @@
 
 #include "record.hpp"
 
+#include <map>
+#include <tuple>
+
 namespace typed
 {
-
-/// Says "I am a secret". A number for the trial: it is not registered at IANA yet.
-inline constexpr std::uint64_t tag_of_a_secret = 1397048146;
 
 using owned_bytes = std::vector<std::byte>;
 /// `TAG(null)`, and the value only where the user asked for it.
@@ -22,18 +22,194 @@ using piece = std::variant<owned_bytes, secret>;
 /// An argument with a secret in it is the array of its pieces: ['--password=', TAG(null)].
 using guarded_text = std::variant<owned_bytes, secret, std::vector<piece>>;
 
-/// An address of IPv4 or of IPv6 as RFC 9164 has it, section 3.1.1. It is what `cbor::ip_address` is on the
-/// wire, in a form that `cbor::schema` takes.
+/// The addresses of a cell on the wire (RFC 9164, section 3.1.1).
 inline constexpr std::uint64_t tag_of_version_4 = 52;
 inline constexpr std::uint64_t tag_of_version_6 = 54;
 inline constexpr std::size_t size_of_version_4 = 4;
 inline constexpr std::size_t size_of_version_6 = 16;
 using address_of_version_4 = cbor::tagged_item<std::array<std::byte, size_of_version_4>, tag_of_version_4>;
 using address_of_version_6 = cbor::tagged_item<std::array<std::byte, size_of_version_6>, tag_of_version_6>;
-using ip_address = std::variant<address_of_version_4, address_of_version_6>;
+
+/// A `std::optional` of `cbor::schema` has no fixed size, and with one, no member behind it has a place that the
+/// compiler knows. This one has the size of its type, also where nothing is there. The bool says whether something is.
+template <class T> using fixed_optional = std::pair<bool, T>;
+template <class T> inline constexpr bool is_a_fixed_optional = false;
+template <class T> inline constexpr bool is_a_fixed_optional<std::pair<bool, T>> = true;
+
+template <class T> [[nodiscard]] constexpr fixed_optional<T> fixed(const std::optional<T> &one)
+{
+    return {one.has_value(), one.value_or(T{})};
+}
+template <class T> [[nodiscard]] constexpr std::optional<T> optional_from(const fixed_optional<T> &one)
+{
+    return one.first ? std::optional{one.second} : std::nullopt;
+}
+
+/// An address with the same size for both versions. The bytes behind one of IPv4 say nothing.
+enum class version_of_ip : std::uint8_t { four, six };
+using ip_address = std::pair<version_of_ip, std::array<std::byte, size_of_version_6>>;
+
+[[nodiscard]] inline ip_address fixed(const cbor::ip_address &one)
+{
+    ip_address made{one.is_v4() ? version_of_ip::four : version_of_ip::six, {}};
+    std::ranges::copy(one.octets(), made.second.begin());
+    return made;
+}
+[[nodiscard]] inline cbor::ip_address address_in(const ip_address &one)
+{
+    if (one.first == version_of_ip::six)
+        return cbor::ip_address{one.second};
+    if (one.first != version_of_ip::four)
+        throw std::runtime_error{"an address has an unknown version"};
+    std::array<std::byte, size_of_version_4> octets{};
+    std::ranges::copy(one.second | std::views::take(octets.size()), octets.begin());
+    return cbor::ip_address{octets};
+}
+
+/// A field that has one of a few words is a number of one byte on the wire. The words stand in the order of the
+/// numbers. A new word is a new version of the format, as src/kinds.inc has them.
+template <class Word> inline constexpr std::array<std::string_view, 0> words_for{};
+template <class Word>
+concept one_of_a_few_words = std::is_enum_v<Word> && !words_for<Word>.empty();
+
+template <one_of_a_few_words Word> [[nodiscard]] constexpr std::optional<Word> word_from(std::string_view text)
+{
+    const auto found = std::ranges::find(words_for<Word>, text);
+    if (found == words_for<Word>.end())
+        return std::nullopt;
+    return Word(std::bit_cast<std::size_t>(std::ranges::distance(words_for<Word>.begin(), found)));
+}
+template <one_of_a_few_words Word> [[nodiscard]] constexpr std::string_view text_of_the_word(Word word)
+{
+    const std::size_t place = std::to_underlying(word);
+    if (place >= words_for<Word>.size())
+        throw std::runtime_error{"a field has a number that stands for no word"};
+    return words_for<Word>.at(place);
+}
+
+enum class kind_of_a_file : std::uint8_t { file, folder, link, block, character, pipe, socket, unknown };
+template <>
+inline constexpr auto words_for<kind_of_a_file> = std::to_array<std::string_view>(
+    {"file", "folder", "link", "block", "character", "pipe", "socket", "unknown"});
+
+enum class state_of_a_process : std::uint8_t {
+    unknown,
+    running,
+    sleeping,
+    waiting_for_a_device,
+    stopped,
+    traced,
+    zombie,
+    dead,
+    idle
+};
+template <>
+inline constexpr auto words_for<state_of_a_process> =
+    std::to_array<std::string_view>({"unknown", "running", "sleeping", "waiting for a device", "stopped", "traced",
+                                     "zombie", "dead", "idle"});
+
+enum class scheduling_of_a_process : std::uint8_t {
+    unknown,
+    other,
+    first_in_first_out,
+    round_robin,
+    batch,
+    idle,
+    deadline,
+    extended
+};
+template <>
+inline constexpr auto words_for<scheduling_of_a_process> = std::to_array<std::string_view>(
+    {"unknown", "other", "first in, first out", "round robin", "batch", "idle", "deadline", "extended"});
+
+enum class algorithm_of_a_digest : std::uint8_t { b2, md5, sha1, sha224, sha256, sha384, sha512 };
+template <>
+inline constexpr auto words_for<algorithm_of_a_digest> =
+    std::to_array<std::string_view>({"b2", "md5", "sha1", "sha224", "sha256", "sha384", "sha512"});
+
+enum class change_of_a_file : std::uint8_t {
+    unknown,
+    unchanged,
+    modified,
+    type_changed,
+    added,
+    deleted,
+    renamed,
+    copied,
+    unmerged,
+    untracked,
+    ignored
+};
+template <>
+inline constexpr auto words_for<change_of_a_file> =
+    std::to_array<std::string_view>({"unknown", "unchanged", "modified", "type changed", "added", "deleted", "renamed",
+                                     "copied", "unmerged", "untracked", "ignored"});
+
+enum class protocol_of_a_socket : std::uint8_t { tcp, udp };
+template <>
+inline constexpr auto words_for<protocol_of_a_socket> = std::to_array<std::string_view>({"tcp", "udp"});
+
+enum class state_of_a_socket : std::uint8_t {
+    unknown,
+    established,
+    syn_sent,
+    syn_received,
+    fin_wait_1,
+    fin_wait_2,
+    time_wait,
+    closed,
+    close_wait,
+    last_ack,
+    listen,
+    closing,
+    unconnected
+};
+template <>
+inline constexpr auto words_for<state_of_a_socket> = std::to_array<std::string_view>(
+    {"unknown", "established", "syn-sent", "syn-received", "fin-wait-1", "fin-wait-2", "time-wait", "closed",
+     "close-wait", "last-ack", "listen", "closing", "unconnected"});
+
+enum class state_of_a_module : std::uint8_t { unknown, live, loading, unloading };
+template <>
+inline constexpr auto words_for<state_of_a_module> =
+    std::to_array<std::string_view>({"unknown", "live", "loading", "unloading"});
+
+enum class use_of_a_file : std::uint8_t { descriptor, working_folder, root_folder, executable };
+template <>
+inline constexpr auto words_for<use_of_a_file> =
+    std::to_array<std::string_view>({"descriptor", "working folder", "root folder", "executable"});
 
 /// A text that nobody has checked for UTF-8 comes as its bytes where it is not.
 using text_or_bytes = std::variant<std::string_view, bytes>;
+
+/// An `other_item` on the wire.
+struct item_on_the_wire {
+    other_kind kind{};
+    bytes item;
+};
+
+/// A value on the wire. The first kind says that the record does not have the field.
+using cell_on_the_wire = std::variant<std::monostate, std::nullptr_t, bool, std::uint64_t, std::int64_t, double, std::string_view,
+                          bytes, time_point, address_of_version_4, address_of_version_6, secret_view, item_on_the_wire>;
+
+/// A record whose fields nobody knew when this program was compiled: a line of the log of somebody else, an
+/// answer of tuql, what an original such as lsblk gives.
+struct free_record {
+    /// The number of the format from kinds.inc, or 0.
+    std::uint32_t kind{};
+    /// The number of a `shape_of_free_records` that came before. All the records with one shape have a field at one
+    /// place, so a reader looks for its name once.
+    std::uint64_t shape{};
+    std::vector<cell_on_the_wire> cells;
+};
+
+/// It stands before the first record of each shape. Two streams behind each other can both have it, so a reader takes
+/// it again, and it refuses a number with other keys than before.
+struct shape_of_free_records {
+    std::uint64_t number{};
+    /// The keys as an array in EDN: `["id", "name"]`. An item that is no map has no key and one cell.
+    std::string_view keys;
+};
 
 } // namespace typed
 
@@ -51,7 +227,7 @@ struct error {
 struct file {
     bytes path;
     bytes name;
-    std::string_view type;
+    kind_of_a_file type;
     bool hidden;
     std::uint32_t permissions;
     std::optional<std::string_view> user;
@@ -63,10 +239,10 @@ struct file {
     std::uint32_t links;
     std::uint64_t inode;
     std::uint64_t device;
-    std::optional<time_point> modified;
-    std::optional<time_point> accessed;
-    std::optional<time_point> changed;
-    std::optional<time_point> created;
+    fixed_optional<time_point> modified;
+    fixed_optional<time_point> accessed;
+    fixed_optional<time_point> changed;
+    fixed_optional<time_point> created;
     std::optional<bytes> target;
 };
 
@@ -82,20 +258,20 @@ struct mount {
     bytes source;
     bytes target;
     std::string_view type;
-    std::optional<std::uint64_t> size;
-    std::optional<std::uint64_t> used;
-    std::optional<std::uint64_t> available;
-    std::optional<std::uint64_t> used_percent;
-    std::optional<std::uint64_t> inodes;
-    std::optional<std::uint64_t> inodes_used;
-    std::optional<std::uint64_t> inodes_available;
-    std::optional<std::uint64_t> inodes_used_percent;
+    fixed_optional<std::uint64_t> size;
+    fixed_optional<std::uint64_t> used;
+    fixed_optional<std::uint64_t> available;
+    fixed_optional<std::uint64_t> used_percent;
+    fixed_optional<std::uint64_t> inodes;
+    fixed_optional<std::uint64_t> inodes_used;
+    fixed_optional<std::uint64_t> inodes_available;
+    fixed_optional<std::uint64_t> inodes_used_percent;
 };
 
 struct thread {
     std::int64_t id;
     owned_bytes name;
-    std::string_view state;
+    state_of_a_process state;
     double cpu_seconds;
 };
 
@@ -106,24 +282,24 @@ struct process {
     bytes name;
     std::vector<guarded_text> arguments;
     std::optional<owned_bytes> executable;
-    std::string_view state;
+    state_of_a_process state;
     std::optional<std::string> user;
-    std::optional<std::uint32_t> user_id;
+    fixed_optional<std::uint32_t> user_id;
     std::optional<std::string> real_user;
-    std::optional<std::uint32_t> real_user_id;
+    fixed_optional<std::uint32_t> real_user_id;
     std::optional<std::string> group;
-    std::optional<std::uint32_t> group_id;
+    fixed_optional<std::uint32_t> group_id;
     std::optional<std::string> real_group;
-    std::optional<std::uint32_t> real_group_id;
+    fixed_optional<std::uint32_t> real_group_id;
     std::optional<std::string> terminal;
-    std::optional<std::int64_t> terminal_process_group;
+    fixed_optional<std::int64_t> terminal_process_group;
     std::int64_t session;
     std::int64_t process_group;
     std::int64_t threads;
     std::vector<thread> thread_list;
     std::int64_t priority;
     std::int64_t nice;
-    std::string_view scheduling;
+    scheduling_of_a_process scheduling;
     std::int64_t realtime_priority;
     std::int64_t processor;
     std::int64_t kernel_flags;
@@ -140,22 +316,22 @@ struct process {
     double guest_seconds_of_children;
     double seconds_waiting_for_devices;
     /// Of one processor, so a process with several threads can have more than 100. Only top has it.
-    std::optional<double> cpu_percent;
+    fixed_optional<double> cpu_percent;
     std::int64_t resident;
     std::int64_t virtual_size;
-    std::optional<std::uint64_t> shared;
-    std::optional<std::uint64_t> swapped;
-    std::optional<std::uint64_t> locked;
-    std::optional<std::uint64_t> resident_limit;
+    fixed_optional<std::uint64_t> shared;
+    fixed_optional<std::uint64_t> swapped;
+    fixed_optional<std::uint64_t> locked;
+    fixed_optional<std::uint64_t> resident_limit;
     std::int64_t minor_faults;
     std::int64_t major_faults;
     std::int64_t minor_faults_of_children;
     std::int64_t major_faults_of_children;
     /// Every byte that went through a call to read or write, also from a pipe or a cache.
-    std::optional<std::uint64_t> read;
-    std::optional<std::uint64_t> written;
-    std::optional<std::uint64_t> read_from_devices;
-    std::optional<std::uint64_t> written_to_devices;
+    fixed_optional<std::uint64_t> read;
+    fixed_optional<std::uint64_t> written;
+    fixed_optional<std::uint64_t> read_from_devices;
+    fixed_optional<std::uint64_t> written_to_devices;
 };
 
 /// id
@@ -215,7 +391,7 @@ struct time {
     time_point time;
     std::optional<std::string> zone;
     std::optional<std::string> abbreviation;
-    std::optional<std::int64_t> offset_seconds;
+    fixed_optional<std::int64_t> offset_seconds;
 };
 
 /// free
@@ -244,7 +420,7 @@ struct load {
 /// sha256sum and its relatives
 struct digest {
     bytes path;
-    std::string_view algorithm;
+    algorithm_of_a_digest algorithm;
     bytes digest;
 };
 
@@ -255,10 +431,10 @@ struct commit {
     std::vector<std::string_view> parents;
     text_or_bytes author;
     text_or_bytes author_email;
-    std::optional<time_point> authored;
+    fixed_optional<time_point> authored;
     text_or_bytes committer;
     text_or_bytes committer_email;
-    std::optional<time_point> committed;
+    fixed_optional<time_point> committed;
     std::vector<text_or_bytes> refs;
     text_or_bytes subject;
     text_or_bytes body;
@@ -268,8 +444,8 @@ struct commit {
 struct change {
     bytes path;
     std::optional<bytes> original_path;
-    std::string_view staged;
-    std::string_view unstaged;
+    change_of_a_file staged;
+    change_of_a_file unstaged;
 };
 
 struct owner_of_a_socket {
@@ -279,8 +455,8 @@ struct owner_of_a_socket {
 
 /// ss
 struct socket {
-    std::string_view protocol;
-    std::string_view state;
+    protocol_of_a_socket protocol;
+    state_of_a_socket state;
     ip_address local;
     std::uint16_t local_port;
     ip_address remote;
@@ -324,7 +500,7 @@ struct kernel_module {
     std::uint64_t size;
     std::uint64_t uses;
     std::vector<std::string_view> used_by;
-    std::string_view state;
+    state_of_a_module state;
 };
 
 /// lspci. The names come from the list pci.ids, where the system has one.
@@ -334,8 +510,8 @@ struct pci_device {
     std::uint32_t device_id;
     std::uint32_t class_id;
     std::uint32_t revision;
-    std::optional<std::uint32_t> subsystem_vendor_id;
-    std::optional<std::uint32_t> subsystem_device_id;
+    fixed_optional<std::uint32_t> subsystem_vendor_id;
+    fixed_optional<std::uint32_t> subsystem_device_id;
     std::optional<text_or_bytes> vendor;
     std::optional<text_or_bytes> device;
     std::optional<std::string> driver;
@@ -354,7 +530,7 @@ struct usb_device {
     std::optional<text_or_bytes> serial;
     std::optional<text_or_bytes> vendor_name;
     std::optional<text_or_bytes> product_name;
-    std::optional<double> megabits_per_second;
+    fixed_optional<double> megabits_per_second;
 };
 
 /// lsof
@@ -362,43 +538,71 @@ struct open_file {
     std::int64_t process;
     bytes process_name;
     std::optional<std::string_view> user;
-    std::optional<std::uint32_t> user_id;
+    fixed_optional<std::uint32_t> user_id;
     /// `descriptor`, `working folder`, `root folder` or `executable`.
-    std::string_view use;
-    std::optional<std::uint32_t> descriptor;
-    std::optional<bool> reads;
-    std::optional<bool> writes;
+    use_of_a_file use;
+    fixed_optional<std::uint32_t> descriptor;
+    fixed_optional<bool> reads;
+    fixed_optional<bool> writes;
     /// The path, or what the kernel says for a file with no path, such as `socket:[1234]`.
     bytes target;
+};
+
+/// What the list of the secrets has for one program: data/secrets.edn.
+struct rules_of_a_program {
+    std::string program;
+    std::map<std::string, std::string> arguments;
+    std::optional<std::vector<std::string>> attached;
+    std::optional<std::map<std::string, std::string>> environment;
 };
 
 } // namespace typed::records
 
 // 100000 + 100 * format + version. These are numbers for the trial: they are not registered at IANA yet, and
 // nobody else had one of 100000 to 109999 on 2026-12-31.
-CBOR_DEFINE_TYPE(typed::records::error, 100101);
-CBOR_DEFINE_TYPE(typed::records::file, 100201);
-CBOR_DEFINE_TYPE(typed::records::usage, 100301);
-CBOR_DEFINE_TYPE(typed::records::mount, 100401);
-CBOR_DEFINE_TYPE(typed::records::process, 100502);
-CBOR_DEFINE_TYPE(typed::records::membership, 100601);
-CBOR_DEFINE_TYPE(typed::records::login, 100701);
-CBOR_DEFINE_TYPE(typed::records::system, 100801);
-CBOR_DEFINE_TYPE(typed::records::variable, 100902);
-CBOR_DEFINE_TYPE(typed::records::count_of_records, 101001);
-CBOR_DEFINE_TYPE(typed::records::count_of_a_file, 101101);
-CBOR_DEFINE_TYPE(typed::records::time, 101201);
-CBOR_DEFINE_TYPE(typed::records::memory, 101301);
-CBOR_DEFINE_TYPE(typed::records::load, 101401);
-CBOR_DEFINE_TYPE(typed::records::digest, 101502);
-CBOR_DEFINE_TYPE(typed::records::commit, 101601);
-CBOR_DEFINE_TYPE(typed::records::change, 101701);
-CBOR_DEFINE_TYPE(typed::records::socket, 101801);
-CBOR_DEFINE_TYPE(typed::records::activity, 103501);
-CBOR_DEFINE_TYPE(typed::records::kernel_module, 103601);
-CBOR_DEFINE_TYPE(typed::records::pci_device, 103701);
-CBOR_DEFINE_TYPE(typed::records::usb_device, 103801);
-CBOR_DEFINE_TYPE(typed::records::open_file, 103901);
-CBOR_DEFINE_TYPE(typed::records::line_of_a_text, 104002);
+CBOR_DEFINE_TYPE(typed::records::error, 100102);
+CBOR_DEFINE_TYPE(typed::records::file, 100202);
+CBOR_DEFINE_TYPE(typed::records::usage, 100302);
+CBOR_DEFINE_TYPE(typed::records::mount, 100402);
+CBOR_DEFINE_TYPE(typed::records::process, 100503);
+CBOR_DEFINE_TYPE(typed::records::membership, 100602);
+CBOR_DEFINE_TYPE(typed::records::login, 100702);
+CBOR_DEFINE_TYPE(typed::records::system, 100802);
+CBOR_DEFINE_TYPE(typed::records::variable, 100903);
+CBOR_DEFINE_TYPE(typed::records::count_of_records, 101002);
+CBOR_DEFINE_TYPE(typed::records::count_of_a_file, 101102);
+CBOR_DEFINE_TYPE(typed::records::time, 101202);
+CBOR_DEFINE_TYPE(typed::records::memory, 101302);
+CBOR_DEFINE_TYPE(typed::records::load, 101402);
+CBOR_DEFINE_TYPE(typed::records::digest, 101503);
+CBOR_DEFINE_TYPE(typed::records::commit, 101602);
+CBOR_DEFINE_TYPE(typed::records::change, 101702);
+CBOR_DEFINE_TYPE(typed::records::socket, 101802);
+CBOR_DEFINE_TYPE(typed::records::activity, 103502);
+CBOR_DEFINE_TYPE(typed::records::kernel_module, 103602);
+CBOR_DEFINE_TYPE(typed::records::pci_device, 103702);
+CBOR_DEFINE_TYPE(typed::records::usb_device, 103802);
+CBOR_DEFINE_TYPE(typed::records::open_file, 103902);
+CBOR_DEFINE_TYPE(typed::records::line_of_a_text, 104003);
+CBOR_DEFINE_TYPE(typed::records::rules_of_a_program, 104501);
+// Parts of a record, and the record with free fields.
+CBOR_DEFINE_TYPE(typed::records::thread, cbor::optional_tag{104101});
+CBOR_DEFINE_TYPE(typed::records::owner_of_a_socket, cbor::optional_tag{104201});
+CBOR_DEFINE_TYPE(typed::free_record, 104301);
+CBOR_DEFINE_TYPE(typed::shape_of_free_records, 104701);
+CBOR_DEFINE_TYPE(typed::item_on_the_wire, 104401);
+
+namespace typed
+{
+
+/// Every record with a struct of its own.
+using every_record = std::tuple<
+    records::error, records::file, records::usage, records::mount, records::process, records::membership,
+    records::login, records::system, records::variable, records::count_of_records, records::count_of_a_file,
+    records::time, records::memory, records::load, records::digest, records::commit, records::change, records::socket,
+    records::activity, records::kernel_module, records::pci_device, records::usb_device, records::open_file,
+    records::line_of_a_text, records::rules_of_a_program>;
+
+} // namespace typed
 
 #endif

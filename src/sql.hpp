@@ -22,11 +22,10 @@ namespace typed
 void pass_the_records_that_fit(const std::string &condition, std::span<const std::string_view> arguments,
                                std::istream &input, const std::function<void(std::span<const char>)> &take);
 
-/// Gives each row of the answer of one select as a record. Each table is a tool that this program starts.
-/// Each
-/// `?` takes one of the arguments, as in the condition.
+/// Gives each row of the answer of one select: the shape of its fields and their values, which are there until the next
+/// row. Each table is a tool that this program starts. Each `?` takes one of the arguments, as in the condition.
 void give_the_answer(const std::string &statement, std::span<const std::string_view> arguments,
-                     const std::function<void(const record &)> &take);
+                     const std::function<void(std::string_view, std::span<const value>)> &take);
 
 } // namespace typed
 

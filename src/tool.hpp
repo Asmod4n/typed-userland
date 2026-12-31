@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <set>
 
 namespace typed
 {
@@ -100,10 +101,9 @@ class record_writer
   public:
     void write(std::span<const char> item)
     {
-        if (std::exchange(has_written_, true))
-            put(item);
-        else
-            put(with_the_tag(item));
+        if (starts_a_free_record(item) && !is_edn())
+            put_the_shape_of(item);
+        put(item, !std::exchange(has_written_, true));
         if (!std::cout)
             throw std::runtime_error{"the output failed"};
     }
@@ -113,23 +113,23 @@ class record_writer
     {
         check_the_format<Record>();
         item_.clear();
-        cbor::structs::encode(item_, made);
+        cbor::schema::encode(item_, made);
         write(item_);
     }
 
-    /// The original has chosen the fields. `place` is the line in the list of the formats.
-    template <class Record> void write_record_of_an_original(std::size_t place, const Record &made)
-    {
-        item_.assign_range(every_head.at(place));
-        cbor::structs::encode(item_, made);
-        write(item_);
-    }
-
-    /// A record that only this call has, so it has no format.
-    void write_fields(const record &made)
+    /// The caller or an original has chosen the fields. `kind` is the number of the format, or 0.
+    void write_fields(std::uint32_t kind, std::string_view shape, std::span<const value> held)
     {
         item_.clear();
-        cbor::structs::encode(item_, made);
+        append_a_free_record(item_, kind, shape, held);
+        write(item_);
+    }
+
+    /// The same for the record of an original, where a null is a null.
+    void write_as_it_came(std::uint32_t kind, std::string_view shape, std::span<const value> held)
+    {
+        item_.clear();
+        append_a_record_as_it_came(item_, kind, shape, held);
         write(item_);
     }
 
@@ -138,26 +138,50 @@ class record_writer
 
     void finish()
     {
-        if (!std::exchange(has_written_, true))
-            put(no_records);
+        if (!std::exchange(has_written_, true)) {
+            if (is_edn())
+                std::println(std::cout, "{}", no_records_in_edn);
+            else
+                std::cout << no_records;
+        }
         std::cout.flush();
         if (!std::cout)
             throw std::runtime_error{"the output failed"};
     }
 
   private:
-    void put(std::span<const char> item)
+    /// A reader of free records needs the names of the fields first, and once is enough.
+    void put_the_shape_of(std::span<const char> record)
     {
-        // The first item goes out after the start of the input came in, so the format is known now.
+        const std::uint64_t number = number_of_the_shape(record);
+        if (number == shape_before_)
+            return;
+        shape_before_ = number;
+        if (!written_shapes_.insert(number).second)
+            return;
+        std::vector<char> shape;
+        append_the_shape_of(record, shape);
+        put(shape, !std::exchange(has_written_, true));
+    }
+    void put(std::span<const char> item, bool is_the_first)
+    {
+        if (is_edn())
+            print_as_edn(std::cout, item, is_the_first);
+        else
+            std::cout << std::string_view{is_the_first ? head_of_self_described_cbor : std::string_view{}}
+                      << std::string_view{item};
+    }
+    /// The first item goes out after the start of the input came in, so the format is known then.
+    [[nodiscard]] bool is_edn()
+    {
         if (!format_)
             format_ = formats_of_the_environment().for_the(output::results);
-        if (format_ == format::edn)
-            print_as_edn(std::cout, item);
-        else
-            std::cout.write(item.data(), std::ssize(item));
+        return format_ == format::edn;
     }
 
     std::optional<format> format_;
+    std::optional<std::uint64_t> shape_before_;
+    std::set<std::uint64_t> written_shapes_;
     bool has_written_ = false;
     std::vector<char> item_;
 };
@@ -175,13 +199,12 @@ inline void write_fault(const records::error &what)
     }
     std::vector<char> item;
     check_the_format<records::error>();
-    cbor::structs::encode(item, what);
-    item = with_the_tag(item);
+    cbor::schema::encode(item, what);
     std::cout.flush();
     if (chosen == format::edn)
-        print_as_edn(std::cerr, item);
+        print_as_edn(std::cerr, item, true);
     else
-        std::cerr.write(item.data(), std::ssize(item));
+        std::cerr << head_of_self_described_cbor << std::string_view{item};
     std::cerr.flush();
 }
 

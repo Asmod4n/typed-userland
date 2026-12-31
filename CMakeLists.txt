@@ -30,12 +30,23 @@ list(TRANSFORM TOOLS REPLACE "(.+)" "src/\\1.cpp" OUTPUT_VARIABLE SOURCES)
 set(SOURCES_WITH_THE_ROOT src/lsmod.cpp src/lspci.cpp src/lsusb.cpp)
 list(REMOVE_ITEM SOURCES ${SOURCES_WITH_THE_ROOT})
 # One file does the work of several names.
-list(APPEND SOURCES src/digest.cpp src/from_json.cpp src/source.cpp src/sql.cpp src/words.cpp)
+list(APPEND SOURCES src/digest.cpp src/foreign.cpp src/formats.cpp src/from_json.cpp src/record.cpp src/source.cpp src/sql.cpp src/words.cpp)
 list(APPEND TOOLS b2sum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum
                   findmnt ip journalctl lsblk lscpu systemctl top)
 add_library(common OBJECT src/main.cpp src/secrets.cpp ${SOURCES})
 target_compile_definitions(common PRIVATE PROGRAM_NAME="${PROJECT_NAME}" SECRETS_FILE="${SECRETS_FILE}")
 target_link_libraries(common PUBLIC platform lightning-cbor::cbor simdutf::simdutf ${SQLITE_ARCHIVE} m)
+# One file for each record, so that each one has the compiler for itself: src/format.cpp says why.
+foreach(record error file usage mount process membership login system variable count_of_records count_of_a_file time
+               memory load digest commit change socket activity kernel_module pci_device usb_device open_file
+               line_of_a_text rules_of_a_program)
+    add_library(format-${record} OBJECT src/format.cpp)
+    target_compile_definitions(format-${record} PRIVATE RECORD=${record})
+    target_link_libraries(format-${record} PRIVATE lightning-cbor::cbor simdutf::simdutf)
+    target_link_libraries(common PUBLIC $<TARGET_OBJECTS:format-${record}>)
+    add_dependencies(common format-${record})
+    list(APPEND FORMATS format-${record})
+endforeach()
 target_include_directories(common SYSTEM PRIVATE ${SQLITE_HEADERS})
 set(PROGRAM_FOR_THE_TESTS ${PROJECT_NAME}-with-test-system)
 add_executable(${PROJECT_NAME} ${SOURCES_WITH_THE_ROOT})
@@ -48,7 +59,7 @@ foreach(tool ${TOOLS})
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
                        COMMAND ${CMAKE_COMMAND} -E create_symlink ${PROJECT_NAME} $<TARGET_FILE_DIR:${PROJECT_NAME}>/${tool})
 endforeach()
-foreach(target platform common ${PROJECT_NAME} ${PROGRAM_FOR_THE_TESTS})
+foreach(target platform common ${FORMATS} ${PROJECT_NAME} ${PROGRAM_FOR_THE_TESTS})
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
                                              -Wold-style-cast -Wuseless-cast -Werror)
 endforeach()

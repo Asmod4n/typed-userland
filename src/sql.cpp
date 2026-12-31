@@ -78,26 +78,16 @@ family family_of(const value &held)
         held);
 }
 
-/// What an item is that has no order of its own.
-enum class other_kind : std::uint8_t { address, network, list, map, rest };
-
-other_kind kind_of(const any_item &item)
-{
-    if (read_as<cbor::ip_address>(item))
-        return other_kind::address;
-    if (read_as<cbor::ip_network>(item))
-        return other_kind::network;
-    if (read_as<std::vector<any_item>>(item))
-        return other_kind::list;
-    return read_as<record>(item) ? other_kind::map : other_kind::rest;
-}
-
+/// Two values without an order of their own, such as a list and an address, are not of one kind.
 bool are_of_one_kind(const value &left, const value &right)
 {
-    const auto *const one = std::get_if<any_item>(&left);
-    const auto *const other = std::get_if<any_item>(&right);
-    return family_of(left) == family_of(right) &&
-           (one == nullptr || other == nullptr || kind_of(*one) == kind_of(*other));
+    if (family_of(left) != family_of(right))
+        return false;
+    const auto *const one = std::get_if<other_item>(&left);
+    const auto *const other = std::get_if<other_item>(&right);
+    if (one != nullptr && other != nullptr)
+        return one->kind == other->kind;
+    return family_of(left) != family::other || left.index() == right.index();
 }
 
 /// A value as SQLite sees it where it is no number.
@@ -116,7 +106,7 @@ std::string text_for_sqlite(const value &held)
                 return one ? "1" : "0";
             else if constexpr (std::same_as<T, time_point>)
                 return std::format("{:%FT%TZ}", one);
-            else if constexpr (std::same_as<T, any_item>)
+            else if constexpr (with_no_order<T>)
                 return text_of_an_item(one);
             else if constexpr (std::same_as<T, std::nullptr_t>)
                 return {};
@@ -128,15 +118,20 @@ std::string text_for_sqlite(const value &held)
 
 /// What a secret holds, where it shows it. A hidden one, which is `TAG(null)`, and `undefined` say no value, and that
 /// is NULL.
-std::optional<value> without_the_secret(const std::optional<value> &held)
+std::optional<owned_value> without_the_secret(std::optional<owned_value> found)
 {
-    using any_secret = cbor::tagged_item<any_item, tag_of_a_secret>;
-    const auto *const item = held ? std::get_if<any_item>(&*held) : nullptr;
-    if (item == nullptr)
-        return held;
-    const std::optional<any_secret> one = read_as<any_secret>(*item);
-    const any_item shown = one ? one->content : *item;
-    return read_as<cbor::undefined_t>(shown) || read_as<std::nullptr_t>(shown) ? std::nullopt : std::optional{value_of(shown)};
+    if (!found)
+        return found;
+    if (const auto *const guarded = std::get_if<secret_view>(&found->held)) {
+        if (!guarded->content)
+            return std::nullopt;
+        const bytes shown = *guarded->content;
+        found->held = shown;
+    }
+    const auto *const other = std::get_if<other_item>(&found->held);
+    if (other != nullptr && other->kind == other_kind::undefined)
+        return std::nullopt;
+    return found;
 }
 
 /// The values that the condition writes in the diagnostic notation, such as `IP'192.0.2.5'`. SQLite sees a
@@ -146,19 +141,20 @@ class constants_in_edn
 {
   public:
     /// The word for the value.
-    const std::string &add(std::vector<char> item)
+    const std::string &add(owned_value item)
     {
         constant &made = constants_.emplace_back();
-        fill(made.item, std::move(item));
-        made.held = value_of(*made.item);
+        made.item = std::move(item);
+        made.held = made.item.held;
         made.word = std::format("EDN {:08x}{:08x} {}", chance_(), chance_(), constants_.size());
         if (const auto *const text = std::get_if<std::string_view>(&made.held))
             made.characters = *text;
         else if (const auto *const some = std::get_if<bytes>(&made.held))
             made.characters.assign_range(
                 *some | std::views::transform([](std::byte each) { return std::to_integer<char>(each); }));
-        else if (read_as<cbor::ip_network>(*made.item))
-            made.characters = text_of_an_item(*made.item);
+        else if (const auto *const other = std::get_if<other_item>(&made.held);
+                 other != nullptr && other->kind == other_kind::network)
+            made.characters = text_of_an_item(made.held);
         return made.word;
     }
     [[nodiscard]] auto words() const { return constants_ | std::views::transform(&constant::word); }
@@ -181,7 +177,7 @@ class constants_in_edn
             return std::nullopt;
         if (!are_of_one_kind(field, found->held))
             throw std::invalid_argument{
-                std::format("{} is no value of the type of the field", edn_of(*found->item))};
+                std::format("{} is no value of the type of the field", edn_of(found->held))};
         // A name is a text in one record and a byte string in the next one.
         if (std::holds_alternative<std::string_view>(field))
             return std::string_view{found->characters};
@@ -196,14 +192,14 @@ class constants_in_edn
         if (found == constants_.end())
             return text;
         if (found->characters.empty() && family_of(found->held) != family::text)
-            throw std::invalid_argument{std::format("{} is no pattern for like", edn_of(*found->item))};
+            throw std::invalid_argument{std::format("{} is no pattern for like", edn_of(found->held))};
         return found->characters;
     }
 
   private:
     struct constant {
         std::string word;
-        owned_item item;
+        owned_value item;
         value held;
         std::string characters;
     };
@@ -218,11 +214,22 @@ std::strong_ordering order_in_sql(const value &left, const value &right)
 {
     if (are_equal(left, right))
         return std::strong_ordering::equal;
-    const auto *const one = std::get_if<any_item>(&left);
-    const auto *const other = std::get_if<any_item>(&right);
-    if (one == nullptr || other == nullptr)
+    const auto characters_of_the_item = [](const value &one) -> std::optional<std::string_view> {
+        const auto *const other = std::get_if<other_item>(&one);
+        return other == nullptr ? std::nullopt : std::optional{std::string_view{other->item}};
+    };
+    const std::optional<std::string_view> one = characters_of_the_item(left);
+    const std::optional<std::string_view> other = characters_of_the_item(right);
+    if (one && other)
+        return *one <=> *other;
+    const auto *const first = std::get_if<cbor::ip_address>(&left);
+    const auto *const second = std::get_if<cbor::ip_address>(&right);
+    if (first == nullptr || second == nullptr)
         return order_of(left, right);
-    return std::string_view{std::span<const char>{*one}} <=> std::string_view{std::span<const char>{*other}};
+    // The tag of version 4 is the smaller number.
+    if (first->is_v4() != second->is_v4())
+        return first->is_v4() ? std::strong_ordering::less : std::strong_ordering::greater;
+    return order_of(first->octets(), second->octets());
 }
 
 /// One field that the condition names.
@@ -242,7 +249,7 @@ class column
     [[nodiscard]] const field_name &field() const noexcept { return field_; }
 
     /// Nothing where the record does not have the field.
-    const std::optional<value> &value_in(std::span<const char> item)
+    const std::optional<owned_value> &value_in(std::span<const char> item)
     {
         if (!is_read_)
             read(item);
@@ -269,7 +276,7 @@ class column
                 throw_that_no_list_can_be_read();
             return *one <=> *other;
         }
-        const value &field = held_in(value_);
+        const value &field = held_in(value_).held;
         if (const auto *const fraction = std::get_if<double>(&field))
             return order_of_a_fraction(*fraction, named, left, right);
         if (constants_.size() > greatest_count_of_constants)
@@ -317,7 +324,7 @@ class column
 
     struct constant {
         value meaning;
-        owned_item memory;
+        owned_value memory;
     };
     static constexpr std::size_t greatest_count_of_constants = 256;
 
@@ -325,22 +332,22 @@ class column
     {
         is_read_ = true;
         const std::size_t kind_before = kind_;
-        value_ = field_.value_in(item);
+        value_ = field_.find_in(item);
         has_come_ = has_come_ || value_.has_value();
-        value_ = without_the_secret(value_);
+        value_ = without_the_secret(std::move(value_));
         if (!value_)
             return;
-        kind_ = value_->index();
+        kind_ = value_->held.index();
         if (kind_ != kind_before)
             constants_.clear();
-        const family now = family_of(*value_);
+        const family now = family_of(value_->held);
         if (family_.value_or(now) != now)
             throw std::invalid_argument{
                 std::format("the kind of {:?} is not the same in every record", name_)};
         if (was_sorted_as_text_ && now != family::text)
             throw_that_no_list_can_be_read();
         family_ = now;
-        text_ = text_for_sqlite(*value_);
+        text_ = text_for_sqlite(value_->held);
     }
 
     value meaning_of(std::string_view text, const value &field)
@@ -373,7 +380,7 @@ class column
     bool has_come_ = false;
     std::size_t kind_ = std::variant_npos;
     bool was_sorted_as_text_ = false;
-    std::optional<value> value_;
+    std::optional<owned_value> value_;
     std::optional<family> family_;
     std::string text_;
     /// The values point into the keys and into the memory beside them, and a map never moves these.
@@ -519,18 +526,9 @@ stream_table &table()
 /// SQLite copies a value that has such a function before it keeps it.
 void release_nothing(void * /*value*/) noexcept {}
 
-/// The address as an item in the memory.
-any_item item_of(const cbor::ip_address &one, owned_item &memory)
-{
-    std::vector<char> item;
-    cbor::structs::encode(item, one);
-    fill(memory, std::move(item));
-    return *memory;
-}
-
 void give(sqlite3_context *destination, column &from)
 {
-    const std::optional<value> &held = from.value_in(table().record());
+    const std::optional<owned_value> &held = from.value_in(table().record());
     if (!held)
         return;
     const auto give_the_text = [&] {
@@ -553,7 +551,7 @@ void give(sqlite3_context *destination, column &from)
                 give_the_text();
             }
         },
-        *held);
+        held->held);
     sqlite3_result_subtype(destination, std::uint8_t(from.number()));
 }
 
@@ -581,7 +579,6 @@ void like(sqlite3_context *destination, int count, sqlite3_value **given) noexce
             throw std::invalid_argument{"like has no escape: \\ takes the next character as it is"};
         if (std::ranges::contains(both, SQLITE_NULL, sqlite3_value_type))
             return;
-        owned_item found_address;
         const like_pattern &pattern =
             table().pattern(table().constants().characters_of_the_pattern(text_of(both.front())));
         const auto from = std::ranges::find(table().columns(),
@@ -589,12 +586,12 @@ void like(sqlite3_context *destination, int count, sqlite3_value **given) noexce
         const auto whole = [&]() -> value {
             const std::string_view text = text_of(both.back());
             if (sqlite3_value_subtype(both.back()) == number_of_an_address)
-                return item_of(whole_text_as<cbor::ip_address>(text).value(), found_address);
+                return whole_text_as<cbor::ip_address>(text).value();
             if (sqlite3_value_subtype(both.back()) == number_of_no_text)
                 throw std::invalid_argument{"like takes a text or an address, and no other kind of field"};
             if (from == table().columns().end())
                 return text;
-            const value field = held_in(from->value_in(table().record()));
+            const value field = held_in(from->value_in(table().record())).held;
             // The number of the column goes through a cast too, and a cast makes a text of a number.
             const auto *const large = std::get_if<std::uint64_t>(&field);
             const bool was_cast = from->is_a_number() && sqlite3_value_type(both.back()) == SQLITE_TEXT &&
@@ -631,9 +628,8 @@ struct found_text {
 
 std::optional<found_text> address_in(std::string_view text)
 {
-    owned_item memory;
-    return first_in<cbor::ip_address>(text).transform([&](const cbor::ip_address &one) {
-        return found_text{text_of_an_item(item_of(one, memory)), number_of_an_address};
+    return first_in<cbor::ip_address>(text).transform([](const cbor::ip_address &one) {
+        return found_text{text_of_an_item(one), number_of_an_address};
     });
 }
 
@@ -712,12 +708,10 @@ enum class column_kind : std::uint8_t { none, number, logic, text, time, address
 
 column_kind kind_of_a_value(const value &held)
 {
-    if (const auto *const item = std::get_if<any_item>(&held)) {
-        const other_kind kind = kind_of(*item);
-        if (kind == other_kind::address)
-            return column_kind::address;
-        return kind == other_kind::network ? column_kind::network : column_kind::item;
-    }
+    if (std::holds_alternative<cbor::ip_address>(held))
+        return column_kind::address;
+    if (const auto *const item = std::get_if<other_item>(&held))
+        return item->kind == other_kind::network ? column_kind::network : column_kind::item;
     switch (family_of(held)) {
     case family::number:
         return column_kind::number;
@@ -739,15 +733,11 @@ value meaning_as_a_time(std::string_view text)
         return *read;
     throw std::invalid_argument{std::format("{:?} is no time", text)};
 }
-/// The items of the last two addresses, because a comparison has two of them.
 value meaning_as_an_address(std::string_view text)
 {
-    static std::array<owned_item, 2> memory;
-    const std::optional<cbor::ip_address> read = whole_text_as<cbor::ip_address>(text);
-    if (!read)
-        throw std::invalid_argument{std::format("{:?} is no address", text)};
-    std::ranges::swap(memory.front(), memory.back());
-    return item_of(*read, memory.front());
+    if (const std::optional<cbor::ip_address> read = whole_text_as<cbor::ip_address>(text))
+        return *read;
+    throw std::invalid_argument{std::format("{:?} is no address", text)};
 }
 
 /// The number as SQLite has it, where it is one. std::trunc gives a double for every number.
@@ -773,10 +763,9 @@ class stored_column
   public:
     /// A key of the record itself, or a path into it such as `user.name`.
     enum class place : std::uint8_t { key, path };
-    stored_column(std::string name, place where) : name_{std::move(name)}
+    stored_column(std::string name, place where)
+        : name_{std::move(name)}, field_{where == place::path ? field_name{name_} : field_name::of_the_key(name_)}
     {
-        if (where == place::path)
-            path_.emplace(name_);
     }
     stored_column(const stored_column &) = delete;
     stored_column &operator=(const stored_column &) = delete;
@@ -820,28 +809,37 @@ class stored_column
         return number ? hash_of(*number) : hash_of(std::string_view{text_for_sqlite(held)});
     }
 
-    void learn_from(const std::optional<value> &held)
+    void learn_from(const std::optional<owned_value> &found)
     {
-        if (!held)
-            return;
-        const column_kind now = kind_of_a_value(*held);
-        has_a_text_ = has_a_text_ || std::holds_alternative<std::string_view>(*held);
-        if (kind_ == column_kind::none)
-            kind_ = now;
-        else if (kind_ != now && now != column_kind::none)
-            kind_ = column_kind::mixed;
+        if (found)
+            learn(kind_of_a_value(found->held), std::holds_alternative<std::string_view>(found->held));
     }
-    [[nodiscard]] std::optional<value> value_in(std::span<const char> item, const record &fields) const
+    /// What the struct of a record says of every value of the field.
+    void learn_from(sort_of_value sort)
     {
-        if (path_)
-            return without_the_secret(path_->value_in(item));
-        const auto has_the_name = [this](const auto &field) {
-            return read_as<std::string_view>(field.first) == name_;
+        const auto kind = [sort] {
+            switch (sort) {
+            case sort_of_value::number:
+                return column_kind::number;
+            case sort_of_value::logic:
+                return column_kind::logic;
+            case sort_of_value::text:
+            case sort_of_value::byte_string:
+                return column_kind::text;
+            case sort_of_value::time:
+                return column_kind::time;
+            case sort_of_value::address:
+                return column_kind::address;
+            case sort_of_value::list:
+                return column_kind::item;
+            }
+            std::unreachable();
         };
-        const auto found = std::ranges::find_if(fields, has_the_name);
-        if (found == fields.end() || read_as<std::nullptr_t>(found->second))
-            return std::nullopt;
-        return without_the_secret(value_of(found->second));
+        learn(kind(), sort == sort_of_value::text);
+    }
+    [[nodiscard]] std::optional<owned_value> value_in(std::span<const char> item) const
+    {
+        return without_the_secret(field_.find_in(item));
     }
     /// The column as SQL declares it. A number needs no collation, because SQLite has 64 bits for it too.
     [[nodiscard]] std::string declaration() const
@@ -868,8 +866,17 @@ class stored_column
     }
 
   private:
+    void learn(column_kind now, bool is_a_text)
+    {
+        has_a_text_ = has_a_text_ || is_a_text;
+        if (kind_ == column_kind::none)
+            kind_ = now;
+        else if (kind_ != now && now != column_kind::none)
+            kind_ = column_kind::mixed;
+    }
+
     std::string name_;
-    std::optional<field_name> path_;
+    field_name field_;
     column_kind kind_ = column_kind::none;
     bool has_a_text_ = false;
 };
@@ -959,9 +966,8 @@ class source
         std::vector<std::optional<std::size_t>> hashes;
         hashes.reserve(items_.size());
         for (const std::vector<char> &item : items_) {
-            const std::optional<record> fields = fields_in(item);
-            const std::optional<value> held = from.value_in(item, held_in(fields));
-            hashes.push_back(held.transform([&from](const value &one) { return from.hash_of(one); }));
+            const std::optional<owned_value> held = from.value_in(item);
+            hashes.push_back(held ? std::optional{from.hash_of(held->held)} : std::nullopt);
         }
         return &indexes_.try_emplace(wanted, std::move(hashes)).first->second;
     }
@@ -973,7 +979,7 @@ class source
             return false;
         stored_column &made = columns_.emplace_back(path, stored_column::place::path);
         for (const std::vector<char> &item : items_)
-            made.learn_from(made.value_in(item, {}));
+            made.learn_from(made.value_in(item));
         if (items_.empty() || made.kind() != column_kind::none)
             return true;
         columns_.pop_back();
@@ -997,21 +1003,35 @@ class source
     }
     void learn_the_fields_of(std::span<const char> item)
     {
-        const std::optional<record> fields = fields_in(item);
-        if (!fields)
-            throw std::runtime_error{std::format("{} gave an item that is no record", command_)};
-        for (const auto &[key, held] : *fields) {
-            const std::optional<std::string_view> name = read_as<std::string_view>(key);
-            if (!name || name->empty() || name->contains('\0'))
-                continue;
-            auto known = std::ranges::find(columns_, *name, &stored_column::name);
-            if (known == columns_.end()) {
-                columns_.emplace_back(std::string{*name}, stored_column::place::key);
-                known = std::ranges::prev(columns_.end());
+        if (const format_of_a_record *const format = format_of(item)) {
+            const bool is_new = known_formats_.insert(format->tag).second;
+            for (const auto &[name, reader, sort] : std::views::zip(format->names, format->readers, format->sorts)) {
+                if (is_new && sort)
+                    column_with(name).learn_from(*sort);
+                else if (!sort)
+                    column_with(name).learn_from(without_the_secret(reader(item)));
             }
-            if (!read_as<std::nullptr_t>(held))
-                known->learn_from(without_the_secret(value_of(held)));
+            return;
         }
+        if (!is_a_record(item))
+            throw std::runtime_error{std::format("{} gave an item that is no record", command_)};
+        const fields_of_a_record fields = fields_of(item);
+        for (const auto &[key, held] : std::views::zip(fields.keys, fields.held)) {
+            const auto *const name = std::get_if<std::string_view>(&key);
+            if (name == nullptr || name->empty() || name->contains('\0'))
+                continue;
+            stored_column &known = column_with(*name);
+            if (std::holds_alternative<std::nullptr_t>(held.held))
+                continue;
+            const std::optional<owned_value> shown = without_the_secret(owned_value{held.held});
+            known.learn_from(shown);
+        }
+    }
+    [[nodiscard]] stored_column &column_with(std::string_view name)
+    {
+        const auto known = std::ranges::find(columns_, name, &stored_column::name);
+        return known != columns_.end() ? *known
+                                       : columns_.emplace_back(std::string{name}, stored_column::place::key);
     }
 
     std::string table_;
@@ -1019,6 +1039,7 @@ class source
     sqlite3_vtab for_sqlite_{};
     std::vector<std::vector<char>> items_;
     std::deque<stored_column> columns_;
+    std::set<std::uint64_t> known_formats_;
     std::set<std::size_t> searched_;
     std::map<std::size_t, hash_index> indexes_;
 };
@@ -1028,7 +1049,6 @@ struct place_in_a_source {
     sqlite3_vtab_cursor for_sqlite{};
     source *from = nullptr;
     std::size_t row = 0;
-    std::optional<record> fields = std::nullopt;
     /// Where it is there, only the rows with this hash come.
     const hash_index *index = nullptr;
     std::size_t hash = 0;
@@ -1058,12 +1078,7 @@ struct place_in_a_source {
         go_to(made->first_with(hash));
     }
     void go_on() { go_to(index == nullptr ? row + 1 : index->next_with(row, hash)); }
-    void go_to(std::size_t wanted)
-    {
-        row = wanted;
-        if (row < from->items().size())
-            fields = fields_in(from->items().at(row));
-    }
+    void go_to(std::size_t wanted) { row = wanted; }
 };
 
 /// All that a statement of tuql reads. SQLite gives back the addresses that it got here, and they are found
@@ -1355,7 +1370,7 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
         for (const std::string_view up_to : starts_that_can_be_a_value(rest)) {
             if (++tries > greatest_count_of_tries)
                 throw std::invalid_argument{"the SQL has too many quotes and brackets in values of EDN"};
-            if (std::optional<std::vector<char>> item = item_from_edn(up_to)) {
+            if (std::optional<owned_value> item = value_from_edn(up_to)) {
                 constants.add(std::move(*item));
                 made.text += " ? ";
                 made.is_in_edn.push_back(true);
@@ -1603,9 +1618,8 @@ constexpr sqlite3_module module_of_a_source = [] {
             if (now.from->columns().empty())
                 return;
             const stored_column &from = now.from->columns().at(std::bit_cast<unsigned>(wanted));
-            if (const std::optional<value> held =
-                    from.value_in(now.from->items().at(now.row), held_in(now.fields)))
-                give_a_stored_value(destination, from, *held);
+            if (const std::optional<owned_value> held = from.value_in(now.from->items().at(now.row)))
+                give_a_stored_value(destination, from, held->held);
         });
     };
     // A right join asks for the number of a row, to know the rows that had no partner. SQL cannot name it.
@@ -1647,9 +1661,8 @@ void refuse_a_meaning_beside_an_expression(std::string_view text)
         throw std::invalid_argument{std::format(
             "the time {:?} stands beside an expression: write collate typed_time behind the expression",
             text)};
-    owned_item memory;
     if (const std::optional<cbor::ip_address> address = whole_text_as<cbor::ip_address>(text))
-        if (const std::string usual = text_of_an_item(item_of(*address, memory)); usual != text)
+        if (const std::string usual = text_of_an_item(*address); usual != text)
             throw std::invalid_argument{std::format("write the address {:?} as {}", text, usual)};
 }
 
@@ -1806,12 +1819,13 @@ statement prepared_with_its_sources(const database &open, const std::string &tex
     }
 }
 
-/// The value of a row as an item. A field that stands as it is keeps the kind that it had in the record.
-std::vector<char> item_of_the_result(const statement &from, int place, bool has_one_origin)
+/// The value of a row. A field that stands as it is keeps the kind that it had in the record. A text and bytes point
+/// into the row, so they are there until the next one comes.
+value value_of_the_result(const statement &from, int place, bool has_one_origin)
 {
-    std::vector<char> made;
-    const auto encode = [&made](const auto &one) { cbor::structs::encode(made, one); };
     const int type = sqlite3_column_type(from.get(), place);
+    if (type == SQLITE_NULL)
+        return nullptr;
     const auto name_at = [](const char *name) { return name == nullptr ? std::string_view{} : name; };
     const auto origin = std::ranges::find(
         sources().all, name_at(sqlite3_column_table_name(from.get(), place)), &source::table);
@@ -1825,51 +1839,42 @@ std::vector<char> item_of_the_result(const statement &from, int place, bool has_
     if (type == SQLITE_INTEGER) {
         const std::int64_t number = sqlite3_column_int64(from.get(), place);
         if (kind == column_kind::logic)
-            encode(number != 0);
-        else
-            encode(number);
-        return made;
+            return number != 0;
+        if (std::in_range<std::uint64_t>(number))
+            return std::bit_cast<std::uint64_t>(number);
+        return number;
     }
-    if (type == SQLITE_FLOAT) {
-        encode(sqlite3_column_double(from.get(), place));
-        return made;
-    }
+    if (type == SQLITE_FLOAT)
+        return sqlite3_column_double(from.get(), place);
     const void *const held = sqlite3_column_blob(from.get(), place);
     const std::string_view text = text_at(held, sqlite3_column_bytes(from.get(), place));
-    if (type == SQLITE_BLOB) {
-        encode(bytes{std::as_bytes(std::span{text})});
-        return made;
-    }
-    owned_item memory;
+    const auto as_a_text = [&text] {
+        return std::visit([](const auto &one) -> value { return one; }, text_in_utf_8(text));
+    };
+    if (type == SQLITE_BLOB)
+        return bytes{std::as_bytes(std::span{text})};
     switch (kind) {
     case column_kind::number:
-        encode(held_in(number_from<std::uint64_t>(text)));
-        break;
+        return held_in(number_from<std::uint64_t>(text));
     case column_kind::time:
-        encode(held_in(time_from(text)));
-        break;
+        return held_in(time_from(text));
     case column_kind::address:
-        encode(held_in(whole_text_as<cbor::ip_address>(text)));
-        break;
+        return held_in(whole_text_as<cbor::ip_address>(text));
     case column_kind::network:
-        encode(held_in(whole_text_as<cbor::ip_network>(text)));
-        break;
+        return held_in(value_from_edn(std::format("IP'{}'", text))).held;
     case column_kind::item:
-        return held_in(item_from_edn(text));
+        return held_in(value_from_edn(text)).held;
     case column_kind::text:
         // Names of files are bytes in every record, and one that is UTF-8 stays bytes too.
         if (column->has_a_text())
-            encode(text_in_utf_8(text));
-        else
-            encode(bytes{std::as_bytes(std::span{text})});
-        break;
+            return as_a_text();
+        return bytes{std::as_bytes(std::span{text})};
     case column_kind::none:
     case column_kind::logic:
     case column_kind::mixed:
-        encode(text_in_utf_8(text));
-        break;
+        return as_a_text();
     }
-    return made;
+    std::unreachable();
 }
 
 } // namespace
@@ -1921,7 +1926,7 @@ void pass_the_records_that_fit(const std::string &condition, std::span<const std
 }
 
 void give_the_answer(const std::string &statement_in_sql, std::span<const std::string_view> arguments,
-                     const std::function<void(const record &)> &take)
+                     const std::function<void(std::string_view, std::span<const value>)> &take)
 {
     const database open = opened();
     constexpr int flags = SQLITE_UTF8;
@@ -1967,17 +1972,15 @@ void give_the_answer(const std::string &statement_in_sql, std::span<const std::s
         return std::ranges::any_of(several, [&](std::string_view each) { return is_the_word(word, each); });
     });
 
-    std::vector<std::vector<char>> keys;
+    std::vector<value> keys;
     for (const int place : std::views::iota(0, count)) {
-        std::vector<char> key;
-        cbor::structs::encode(key, std::string_view{sqlite3_column_name(whole.get(), place)});
-        if (std::ranges::contains(keys, key) &&
-            !std::string_view{sqlite3_column_name(whole.get(), place)}.empty())
-            throw std::invalid_argument{
-                std::format("two fields of the answer have the name {:?}: give one another name with as",
-                            sqlite3_column_name(whole.get(), place))};
-        keys.push_back(std::move(key));
+        const std::string_view key = sqlite3_column_name(whole.get(), place);
+        if (std::ranges::any_of(keys, [&key](const value &known) { return are_equal(known, key); }) && !key.empty())
+            throw std::invalid_argument{std::format(
+                "two fields of the answer have the name {:?}: give one another name with as", key)};
+        keys.emplace_back(key);
     }
+    const std::string shape = text_of_the_shape(keys);
     while (true) {
         const int result = sqlite3_step(whole.get());
         table().throw_the_fault();
@@ -1985,16 +1988,11 @@ void give_the_answer(const std::string &statement_in_sql, std::span<const std::s
             break;
         if (result != SQLITE_ROW)
             throw std::invalid_argument{std::format("the statement failed: {}", sqlite3_errmsg(open.get()))};
-        std::vector<std::vector<char>> items(keys.size());
-        record made;
-        for (const auto &[place, key, item] : std::views::zip(std::views::iota(0), keys, items)) {
-            // A field with no value is not there, as in every record.
-            if (sqlite3_column_type(whole.get(), place) == SQLITE_NULL)
-                continue;
-            item = item_of_the_result(whole, place, has_one_origin);
-            made.try_emplace(item_in(key), item_in(item));
-        }
-        take(made);
+        // A field with no value is not there, as in every record.
+        const std::vector<value> made(std::from_range, std::views::iota(0, count) | std::views::transform([&](int place) {
+                                                           return value_of_the_result(whole, place, has_one_origin);
+                                                       }));
+        take(shape, made);
     }
     table().throw_where_a_field_never_came();
 }

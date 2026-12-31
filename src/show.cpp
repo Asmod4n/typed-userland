@@ -12,13 +12,10 @@ void show_raw(item_reader &input)
 {
     bool has_written = false;
     while (const std::optional<std::span<const char>> item = input.next()) {
-        if (std::exchange(has_written, true))
-            print_as_edn(std::cout, *item);
-        else
-            print_as_edn(std::cout, with_the_tag(*item));
+        print_as_edn(std::cout, *item, !std::exchange(has_written, true));
     }
     if (!has_written)
-        print_as_edn(std::cout, no_records);
+        std::println(std::cout, "{}", no_records_in_edn);
 }
 
 void show_the_items(const arguments &given, record_writer &)

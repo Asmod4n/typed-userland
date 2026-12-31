@@ -2,9 +2,7 @@
 #ifndef TYPED_TABLE_HPP
 #define TYPED_TABLE_HPP
 
-#include "record.hpp"
-
-#include <cbor/edn.hpp>
+#include "formats.hpp"
 
 #include <algorithm>
 #include <print>
@@ -16,19 +14,14 @@ namespace typed
 using items_of_records = std::vector<std::vector<char>>;
 using line = std::vector<std::string>;
 
-/// One line. The notation writes the end of a line inside a text as an escape.
-[[nodiscard]] inline std::string edn_of(std::span<const char> item)
+/// One line. The notation writes the end of a line inside a text as an escape. The first record has the tag that
+/// says that CBOR follows, 55799 (RFC 8949, section 3.4.6).
+inline void print_as_edn(std::ostream &destination, std::span<const char> item, bool is_the_first)
 {
-    std::string text;
-    const cbor::decode_result made = cbor::diagnose(text, item);
-    if (!made)
-        throw std::runtime_error{std::format("an item has no text: {}", make_error_code(made.ec).message())};
-    return text;
-}
-
-inline void print_as_edn(std::ostream &destination, std::span<const char> item)
-{
-    std::println(destination, "{}", edn_of(item));
+    if (is_the_first)
+        std::println(destination, "55799({})", edn_of_the_record(item));
+    else
+        std::println(destination, "{}", edn_of_the_record(item));
 }
 
 /// A control character or a byte that is not UTF-8 comes out as an escape, so no input can steer the
@@ -57,7 +50,7 @@ inline void print_as_edn(std::ostream &destination, std::span<const char> item)
                                                  })));
             else if constexpr (std::same_as<T, std::string_view>)
                 return made_safe(held);
-            else if constexpr (std::same_as<T, any_item>)
+            else if constexpr (with_no_order<T>)
                 return edn_of(held);
             else if constexpr (std::same_as<T, time_point>)
                 return std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(held));
@@ -69,10 +62,11 @@ inline void print_as_edn(std::ostream &destination, std::span<const char> item)
 
 /// An address and a network stand without the notation around it, `IP'192.0.2.1'`, so that `glob` and
 /// `substr` see it.
-[[nodiscard]] inline std::string text_of_an_item(const any_item &item)
+[[nodiscard]] inline std::string text_of_an_item(const value &held)
 {
-    const std::string text = edn_of(item);
-    if (!read_as<cbor::ip_network>(item))
+    const std::string text = edn_of(held);
+    const auto *const other = std::get_if<other_item>(&held);
+    if (!std::holds_alternative<cbor::ip_address>(held) && (other == nullptr || other->kind != other_kind::network))
         return text;
     constexpr char quote = '\'';
     return std::string(std::from_range, text |
@@ -83,7 +77,7 @@ inline void print_as_edn(std::ostream &destination, std::span<const char> item)
 
 /// A script works with the value, so a text comes as its bytes. A shell ends a value at a zero byte, so a
 /// text with one comes in the diagnostic notation, as every value does that is no plain one.
-[[nodiscard]] inline std::string text_for_a_shell(const any_item &item)
+[[nodiscard]] inline std::string text_for_a_shell(const value &field)
 {
     const std::string text = std::visit(
         []<class T>(const T &held) -> std::string {
@@ -95,15 +89,15 @@ inline void print_as_edn(std::ostream &destination, std::span<const char> item)
                                                     }));
             else if constexpr (std::same_as<T, time_point>)
                 return std::format("{:%FT%TZ}", held);
-            else if constexpr (std::same_as<T, any_item>)
+            else if constexpr (with_no_order<T>)
                 return text_of_an_item(held);
             else if constexpr (std::same_as<T, std::nullptr_t>)
                 return {};
             else
                 return std::format("{}", held);
         },
-        value_of(item));
-    return text.contains('\0') ? edn_of(item) : text;
+        field);
+    return text.contains('\0') ? edn_of(field) : text;
 }
 
 inline void print_the_table(std::ostream &destination, const std::vector<line> &lines)
@@ -123,37 +117,47 @@ inline void print_the_table(std::ostream &destination, const std::vector<line> &
     }
 }
 
-/// The fields of a map. Every other item is one field whose key is `$`, the root in a path.
-[[nodiscard]] inline record fields_of(std::span<const char> whole)
+[[nodiscard]] inline std::string heading_of(const value &key)
 {
-    static constexpr std::string_view root = "\x61$";
-    if (std::optional<record> fields = fields_in(whole))
-        return std::move(*fields);
-    record alone;
-    alone.try_emplace(item_in(root), item_in(without_the_format(whole)));
-    return alone;
-}
-
-[[nodiscard]] inline std::string heading_of(const any_item &key)
-{
-    const std::optional<std::string_view> text = read_as<std::string_view>(key);
-    return text ? made_safe(*text) : edn_of(key);
+    const auto *const text = std::get_if<std::string_view>(&key);
+    return text != nullptr ? made_safe(*text) : edn_of(key);
 }
 
 inline void show_every_field(std::ostream &destination, const items_of_records &items)
 {
-    const std::vector<record> rows(std::from_range, items | std::views::transform(fields_of));
-    std::vector<any_item> columns;
-    for (const record &row : rows)
-        for (const any_item &key : row | std::views::keys)
-            if (!std::ranges::contains(columns, key))
-                columns.push_back(key);
-    std::vector<line> lines{line(std::from_range, columns | std::views::transform(heading_of))};
-    for (const record &row : rows)
-        lines.emplace_back(std::from_range,
-                           columns | std::views::transform([&row](const any_item &key) {
-                               return row.find(key).transform(value_of).transform(text_of).value_or("-");
-                           }));
+    const std::vector<fields_of_a_record> rows(std::from_range, items | std::views::transform(fields_of));
+    std::vector<value> columns;
+    std::vector<std::vector<std::size_t>> places;
+    std::vector<line> lines(1);
+    // The keys of one record are mostly the ones of the record before.
+    std::vector<value> keys_before;
+    std::vector<std::size_t> places_before;
+    const auto place_of = [&columns](const value &key) {
+        const auto known =
+            std::ranges::find_if(columns, [&key](const value &column) { return are_equal(column, key); });
+        const std::size_t place = std::bit_cast<std::size_t>(std::ranges::distance(columns.begin(), known));
+        if (known == columns.end())
+            columns.push_back(key);
+        return place;
+    };
+    for (const fields_of_a_record &row : rows) {
+        if (!std::ranges::equal(row.keys, keys_before, are_equal)) {
+            keys_before = row.keys;
+            places_before.assign_range(row.keys | std::views::transform(place_of));
+        }
+        places.push_back(places_before);
+    }
+    lines.front().assign_range(columns | std::views::transform(heading_of));
+    for (const auto &[row, where] : std::views::zip(rows, places)) {
+        std::vector<std::optional<std::string>> cells(columns.size());
+        for (const auto &[place, held] : std::views::zip(where, row.held))
+            // Of a key that stands twice, the first counts.
+            if (!cells.at(place))
+                cells.at(place) = text_of(held.held);
+        lines.emplace_back(std::from_range, cells | std::views::transform([](const auto &cell) {
+                                                return cell.value_or("-");
+                                            }));
+    }
     print_the_table(destination, lines);
 }
 
@@ -166,9 +170,9 @@ inline void show_the_fields(std::ostream &destination, const items_of_records &i
         const field_name name{argument};
         bool the_field_came = false;
         for (const auto &[item, made] : std::views::zip(items, lines | std::views::drop(1))) {
-            const std::optional<value> field = name.value_in(item);
+            const std::optional<owned_value> field = name.find_in(item);
             the_field_came = the_field_came || field.has_value();
-            made.push_back(field ? text_of(*field) : "-");
+            made.push_back(field ? text_of(field->held) : "-");
         }
         if (!the_field_came)
             name.throw_that_no_record_has_it();
@@ -218,33 +222,44 @@ inline void show_the_fields(std::ostream &destination, const items_of_records &i
 /// Files look as with ls -l. Every other record is a table of all its fields.
 inline void show_as_usual(std::ostream &destination, const items_of_records &items)
 {
-    struct file {
-        bytes path;
-        std::string_view type;
-        std::uint64_t permissions;
-        std::uint64_t links;
-        std::uint64_t size;
-        std::uint64_t user_id;
-        std::uint64_t group_id;
-        std::optional<std::string_view> user;
-        std::optional<std::string_view> group;
-        std::optional<time_point> modified;
-        std::optional<bytes> target;
-    };
+    static const auto names = std::to_array<field_name>(
+        {field_name::of_the_key("path"), field_name::of_the_key("type"), field_name::of_the_key("permissions"),
+         field_name::of_the_key("links"), field_name::of_the_key("size"), field_name::of_the_key("user_id"),
+         field_name::of_the_key("group_id")});
+    static const field_name user = field_name::of_the_key("user");
+    static const field_name group = field_name::of_the_key("group");
+    static const field_name modified = field_name::of_the_key("modified");
+    static const field_name target = field_name::of_the_key("target");
     std::vector<line> lines;
     for (const std::vector<char> &item : items) {
-        file read{};
-        const cbor::decode_result result = cbor::structs::decode(std::span<const char>{item}, read);
-        if (!result)
+        const std::array<std::optional<owned_value>, names.size()> all = [&item] {
+            std::array<std::optional<owned_value>, names.size()> made;
+            std::ranges::transform(names, made.begin(), [&item](const field_name &each) { return each.find_in(item); });
+            return made;
+        }();
+        const auto &[path, type, permissions, links, size, user_id, group_id] = all;
+        const auto is_there = []<class T>(const std::optional<owned_value> &one, std::type_identity<T>) {
+            return one && std::holds_alternative<T>(one->held);
+        };
+        constexpr std::type_identity<std::uint64_t> a_number;
+        if (!is_there(path, std::type_identity<bytes>{}) || !is_there(type, std::type_identity<std::string_view>{}) ||
+            !std::ranges::all_of(all | std::views::drop(2),
+                                 [&](const auto &one) { return is_there(one, a_number); }))
             return show_every_field(destination, items);
-        std::string name = text_of(read.path);
-        if (read.target)
-            name += " -> " + text_of(*read.target);
-        lines.push_back({permissions_as_letters(read.type, read.permissions), std::format("{}", read.links),
-                         read.user ? made_safe(*read.user) : std::format("{}", read.user_id),
-                         read.group ? made_safe(*read.group) : std::format("{}", read.group_id),
-                         std::format("{}", read.size), read.modified ? local_text_of(*read.modified) : "-",
-                         name});
+        const auto text_or = [&item](const field_name &name, const std::string &other) {
+            const std::optional<owned_value> found = name.find_in(item);
+            return found ? text_of(found->held) : other;
+        };
+        std::string name = text_of(path->held);
+        if (const std::optional<owned_value> found = target.find_in(item))
+            name += " -> " + text_of(found->held);
+        const std::optional<owned_value> time = modified.find_in(item);
+        const auto *const changed = time ? std::get_if<time_point>(&time->held) : nullptr;
+        lines.push_back({permissions_as_letters(std::get<std::string_view>(type->held),
+                                                std::get<std::uint64_t>(permissions->held)),
+                         text_of(links->held), text_or(user, text_of(user_id->held)),
+                         text_or(group, text_of(group_id->held)), text_of(size->held),
+                         changed != nullptr ? local_text_of(*changed) : "-", name});
     }
     print_the_table(destination, lines);
 }

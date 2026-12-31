@@ -115,7 +115,7 @@ class like_pattern
                                                          return std::to_integer<char>(each);
                                                      })),
                         held);
-                else if constexpr (std::same_as<T, any_item>)
+                else if constexpr (std::same_as<T, cbor::ip_address>)
                     return fits_the_address(held);
                 else
                     return throw_for_the_kind();
@@ -133,15 +133,12 @@ class like_pattern
         const std::optional<std::u32string> characters = for_text_ ? characters_of(text) : std::nullopt;
         return characters ? for_text_->fits(*characters) : for_bytes_.fits(same);
     }
-    [[nodiscard]] bool fits_the_address(const any_item &item) const
+    [[nodiscard]] bool fits_the_address(const cbor::ip_address &one) const
     {
-        const std::optional<cbor::ip_address> one = read_as<cbor::ip_address>(item);
-        if (!one)
-            throw_for_the_kind();
         if (!network_)
             throw std::invalid_argument{std::format(
                 "{:?} is no network such as 192.0.2.0/24, and the field is an address", argument_)};
-        return has(*network_, *one);
+        return has(*network_, one);
     }
 
     std::string_view argument_;

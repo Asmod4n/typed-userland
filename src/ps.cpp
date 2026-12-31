@@ -48,32 +48,34 @@ enum class place : std::uint8_t {
     time_of_a_guest_of_children = 41,
 };
 
-std::string_view word_for_the_state(std::string_view letter)
+state_of_a_process word_for_the_state(std::string_view letter)
 {
+    using enum state_of_a_process;
     constexpr std::array states{
-        std::pair{"R", "running"}, std::pair{"S", "sleeping"}, std::pair{"D", "waiting for a device"},
-        std::pair{"T", "stopped"}, std::pair{"t", "traced"},   std::pair{"Z", "zombie"},
-        std::pair{"X", "dead"},    std::pair{"I", "idle"},
+        std::pair{"R", running}, std::pair{"S", sleeping}, std::pair{"D", waiting_for_a_device},
+        std::pair{"T", stopped}, std::pair{"t", traced},   std::pair{"Z", zombie},
+        std::pair{"X", dead},    std::pair{"I", idle},
     };
     for (const auto &[known, word] : states)
         if (letter == known)
             return word;
-    return "unknown";
+    return unknown;
 }
 
 /// The numbers of sched(7) and of include/uapi/linux/sched.h.
-std::string_view word_for_the_scheduling(std::int64_t number)
+scheduling_of_a_process word_for_the_scheduling(std::int64_t number)
 {
+    using enum scheduling_of_a_process;
     constexpr std::array known{
-        std::pair{0, "other"},       std::pair{1, "first in, first out"},
-        std::pair{2, "round robin"}, std::pair{3, "batch"},
-        std::pair{5, "idle"},        std::pair{6, "deadline"},
-        std::pair{7, "extended"},
+        std::pair{0, other},       std::pair{1, first_in_first_out},
+        std::pair{2, round_robin}, std::pair{3, batch},
+        std::pair{5, idle},        std::pair{6, deadline},
+        std::pair{7, extended},
     };
     for (const auto &[each, word] : known)
         if (number == each)
             return word;
-    return "unknown";
+    return unknown;
 }
 
 /// The name under /dev of the terminal with this number of a device (proc_pid_stat(5), tty_nr).
@@ -179,16 +181,16 @@ class process_reader
             .executable = executable_of(folder),
             .state = word_for_the_state(words.at(std::to_underlying(place::state))),
             .user = name_in(users_, users.effective),
-            .user_id = users.effective,
+            .user_id = fixed(users.effective),
             .real_user = name_in(users_, users.real),
-            .real_user_id = users.real,
+            .real_user_id = fixed(users.real),
             .group = name_in(groups_, groups.effective),
-            .group_id = groups.effective,
+            .group_id = fixed(groups.effective),
             .real_group = name_in(groups_, groups.real),
-            .real_group_id = groups.real,
+            .real_group_id = fixed(groups.real),
             .terminal = number_from<std::uint32_t>(words.at(std::to_underlying(place::terminal)))
                             .and_then(name_of_the_terminal),
-            .terminal_process_group = terminal_group < 0 ? std::nullopt : std::optional{terminal_group},
+            .terminal_process_group = {terminal_group >= 0, std::ranges::max(terminal_group, std::int64_t{0})},
             .session = number_at(words, place::session),
             .process_group = number_at(words, place::process_group),
             .threads = number_at(words, place::threads),
@@ -209,21 +211,21 @@ class process_reader
             .kernel_seconds_of_children = seconds_at(place::time_of_the_kernel_of_children),
             .guest_seconds_of_children = seconds_at(place::time_of_a_guest_of_children),
             .seconds_waiting_for_devices = seconds_at(place::time_waiting_for_devices),
-            .cpu_percent = percent_of_a_processor(id, number_at(words, place::start), ticks),
+            .cpu_percent = fixed(percent_of_a_processor(id, number_at(words, place::start), ticks)),
             .resident = number_at(words, place::resident_pages) * units_.bytes_in_a_page,
             .virtual_size = number_at(words, place::virtual_size),
-            .shared = shared_in(*status),
-            .swapped = bytes_behind(*status, "VmSwap:"),
-            .locked = bytes_behind(*status, "VmLck:"),
-            .resident_limit = limit_from(words.at(std::to_underlying(place::resident_limit))),
+            .shared = fixed(shared_in(*status)),
+            .swapped = fixed(bytes_behind(*status, "VmSwap:")),
+            .locked = fixed(bytes_behind(*status, "VmLck:")),
+            .resident_limit = fixed(limit_from(words.at(std::to_underlying(place::resident_limit)))),
             .minor_faults = number_at(words, place::minor_faults),
             .major_faults = number_at(words, place::major_faults),
             .minor_faults_of_children = number_at(words, place::minor_faults_of_children),
             .major_faults_of_children = number_at(words, place::major_faults_of_children),
-            .read = number_behind(io, "rchar:"),
-            .written = number_behind(io, "wchar:"),
-            .read_from_devices = number_behind(io, "read_bytes:"),
-            .written_to_devices = number_behind(io, "write_bytes:"),
+            .read = fixed(number_behind(io, "rchar:")),
+            .written = fixed(number_behind(io, "wchar:")),
+            .read_from_devices = fixed(number_behind(io, "read_bytes:")),
+            .written_to_devices = fixed(number_behind(io, "write_bytes:")),
         });
     }
 

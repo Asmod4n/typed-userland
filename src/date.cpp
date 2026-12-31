@@ -28,7 +28,7 @@ void ask_for_the_time(const arguments &given, record_writer &output)
         const std::chrono::sys_info rule = zone->get_info(made.time);
         made.zone = zone->name();
         made.abbreviation = rule.abbrev;
-        made.offset_seconds = rule.offset.count();
+        made.offset_seconds = {true, rule.offset.count()};
     }
     output.write_record(made);
 }

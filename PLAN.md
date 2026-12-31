@@ -16,9 +16,7 @@ Rewrite the command line tools that a person needs all the time, so that they pa
 - There is no negotiation of formats. Only the first tool of a pipe needs the switch.
 - A source gives every record and every field that is cheap to get. The receiver chooses, with `where`, `show` and `cut`.
 - A key and a value can be everything that CBOR has. Of a key that stands twice, the first counts.
-- One tag for each output format and version of it, and in it a map with the names of the fields. No schema goes over the wire. A
-  record of `cbor::schema`, with no names, was talked about and is a possible version 2: it is smaller, but `where` and `show`
-  need the names.
+- One tag for each output format and version of it, and in it the array of `cbor::schema` with no names. `kinds.inc` has the names, and EDN shows them.
 - One program, `typed-userland`, holds all tools. Links give it their names, and `typed-userland ls` turns the switch on for one command.
 
 ## What lightning-cbor does here
@@ -63,35 +61,29 @@ over the SQL, the library reads the value, and SQLite gets a parameter in its pl
 - An idea: `values` could be an option of `show`.
 - There is no license file yet.
 
-## Next: every record goes through `cbor::schema`
+## Every record goes through `cbor::schema`
 
 Asked for by the owner on 2026-12-31: no call of `cbor::structs` is left, each struct is registered with its tag, and a
-reader knows the place of each field instead of looking for it.
+reader knows the place of each field instead of looking for it. As many fields as possible have a fixed size.
 
-Measured in a trial with one struct of 9 fields and 100000 records: writing 3.4 ms with structs and 1.8 ms with schema, reading all 5.4 and 1.3 ms, one
-field 1.5 and 0.4 ms. The bytes are 12 % more. `tuql` takes 62 ms to load 100000 records today, most of it to find the kind of each
-field of each record.
+Built:
 
-1. The wire of a record is the array of schema behind the tag of its format. It has no names of fields. `kinds.inc` has them, and `show`
-   and the notation as text (EDN) put them back.
-2. A table for each format, made while the program is compiled: the name of a field gives a function that reads it with
-   `cbor::schema::at_path`. A tool looks the name up once and calls the function for each record. In the trial that takes 4 ns for each field.
-3. 22 of the 26 structs are types of schema now. `process.arguments` and `variable.value` hold `undefined` for a secret, `socket.local` and
-   `socket.remote` are `cbor::ip_address`, and `digest.digest` is any item. Schema takes none of the three. An address can be a variant of
-   4 bytes behind tag 52 and 16 bytes behind tag 54. Schema will not get `undefined`: a secret is a tag around a `std::optional`, and
-   a hidden one is `TAG(null)`. All decided by the owner. This item is built, on structs still.
-   `thread` and `owner_of_a_socket` need a tag of their own.
-4. The answer of `tuql`, `cut` and the like has fields that are known at the call only. By the owner: which fields go out is a tag too. The stream
-   starts with one item behind a tag that names the fields and their types, and each row is its values only.
-5. `tuql` keeps the input as one block of bytes with the place of each record, and reads a field where SQLite asks for it. The kind of a column
-   comes from the format and not from the records.
-6. Decided by the owner on 2026-12-31: whatever is foreign gets a wrapper that makes CBOR of it, and each kind of output has a struct and a tag of
-   its own. So `lsblk`, `findmnt` and each output of `ip` (address, link, route, neighbour, rule and so on) get fixed fields in place of the
-   `*` in `kinds.inc`. The same rule goes for `lscpu`, `journalctl` and `systemctl`, which have a `*` too. No `cbor::structs` stays for them. Where the
-   kernel gives the data (`/proc/self/mountinfo`, `/sys/block`, netlink), the wrapper reads it there, as `lsmod` and `lspci` do.
-   A log of somebody else in EDN or JSON has fields that nobody knew before. Its wrapper makes the form of 4 out of it: the names and the
-   types in front, then the values.
-7. The version of each format goes up by one, because the wire changes.
+1. The wire of a record is the array of schema behind the tag of its format. The version of each format went up by one.
+2. `src/format.cpp` is compiled once for each record. It has the check, a reader for each field, and the converter to EDN. In one large file, GCC did not
+   put the small functions of the library into the large ones, and the check took up to ten times as long.
+3. Numbers, times, addresses, words and optional values of these have a fixed size. `std::optional` has none in schema, so `fixed_optional` is a pair of
+   a bool and the value. Texts with a fixed width were measured: more bytes, not faster, and a long name would be cut. So texts and lists stay dynamic.
+4. A secret is a tag around a `std::optional`, and a hidden one is `TAG(null)`.
+5. Fields that are known at the call only (`cut`, `tuql`, the outputs with `*`, a foreign log) go into `free_record`. The names stand once, before the
+   first record of their shape.
+
+Open:
+
+1. `src/foreign.cpp` still calls `cbor::structs`: it is the one place that reads a map of any form, and schema reads only what it knows. The owner decides.
+2. Decided by the owner on 2026-12-31: whatever is foreign gets a wrapper that makes CBOR of it, and each kind of output has a struct and a tag of
+   its own. So `lsblk`, `findmnt`, `lscpu`, `journalctl`, `systemctl` and each output of `ip` get fixed fields in place of the `*` in `kinds.inc`.
+3. `tuql` keeps the input as one block of bytes with the place of each record. Then `where` and `tuql` have to be faster than `grep`, `awk` and `rg`
+   (asked for by the owner on 2026-12-31).
 
 Found by a review of this plan on 2026-12-31, with a trial of its own:
 
@@ -104,14 +96,3 @@ Found by a review of this plan on 2026-12-31, with a trial of its own:
   shape. A reader keeps all definitions, never counts them, and refuses a number that it does not know or that has two definitions. As EDN each row keeps
   its names. A `split` by bytes still loses the definition.
 - `uniq` and `sort` compare the values behind the shape, a choice such as `text|bytes` is unwrapped first, and a secret stays hidden in `cut` and `tuql`.
-- The list `data/secrets.edn` is read with structs too.
-
-Order, with the tests green after each step:
-
-1. One layer that all tools use to read a field, still on structs.
-2. The types for schema with new tags, the tables of names, the converter for EDN. Readers take both forms.
-3. The writers, one format after the other, with the tests that hold numbers of tags.
-4. The shapes for `cut` and `tuql`.
-5. The wrappers for foreign input, and the list of the secrets.
-6. `tuql` with one block of bytes.
-7. No structs.

@@ -25,22 +25,22 @@ template <class Number> Number number_of_base(std::string_view digits, int base)
 }
 constexpr int hexadecimal = 16;
 
-std::string_view word_for_the_state(std::string_view protocol, std::string_view number)
+state_of_a_socket word_for_the_state(std::string_view protocol, std::string_view number)
 {
     // The numbers of the kernel (include/net/tcp_states.h). A socket of UDP that waits has the number of
     // a closed one.
-    constexpr std::array<std::string_view, 13> states{
-        "unknown", "established", "syn-sent", "syn-received", "fin-wait-1", "fin-wait-2",  "time-wait",
-        "closed",  "close-wait",  "last-ack", "listen",       "closing",    "syn-received"};
+    using enum state_of_a_socket;
+    constexpr std::array states{unknown, established, syn_sent, syn_received, fin_wait_1, fin_wait_2,  time_wait,
+                                closed,  close_wait,  last_ack, listen,       closing,    syn_received};
     const auto found = number_of_base<std::size_t>(number, hexadecimal);
     if (protocol.starts_with("udp") && number == "07")
-        return "unconnected";
+        return unconnected;
     return found < states.size() ? states.at(found) : states.front();
 }
 
 /// The kernel writes each group of 32 bits as a number of this machine, so the bytes of the number are the
 /// bytes of the address.
-template <class Address> ip_address address_from(std::string_view digits)
+template <class Address> cbor::ip_address address_from(std::string_view digits)
 {
     constexpr std::size_t digits_of_a_group = 8;
     Address made{};
@@ -52,7 +52,7 @@ template <class Address> ip_address address_from(std::string_view digits)
                                    number_of_base<std::uint32_t>(std::string_view{part}, hexadecimal)),
                                to)
                  .out;
-    return made;
+    return cbor::ip_address{made.content};
 }
 
 struct end_of_a_connection {
@@ -66,8 +66,8 @@ end_of_a_connection end_from(std::string_view word)
     if (colon == std::string_view::npos)
         throw std::runtime_error{std::format("{:?} in /proc/net is no address", word)};
     const std::string_view digits = word.substr(0, colon);
-    return {.where = digits.size() == 2 * size_of_version_4 ? address_from<address_of_version_4>(digits)
-                                                            : address_from<address_of_version_6>(digits),
+    return {.where = fixed(digits.size() == 2 * size_of_version_4 ? address_from<address_of_version_4>(digits)
+                                                            : address_from<address_of_version_6>(digits)),
             .port = number_of_base<std::uint16_t>(word.substr(colon + 1), hexadecimal)};
 }
 
@@ -134,7 +134,7 @@ void list_the_sockets(const arguments &given, record_writer &output)
             const auto user_id = number_of_base<std::uint32_t>(word_at(place::user), 10);
             const auto inode = number_of_base<std::uint64_t>(word_at(place::inode), 10);
             records::socket made{
-                .protocol = protocol.substr(0, 3),
+                .protocol = protocol.starts_with("tcp") ? protocol_of_a_socket::tcp : protocol_of_a_socket::udp,
                 .state = word_for_the_state(protocol, word_at(place::state)),
                 .local = local.where,
                 .local_port = local.port,

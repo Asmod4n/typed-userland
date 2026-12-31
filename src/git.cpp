@@ -68,10 +68,10 @@ void list_the_commits(const arguments &before, const arguments &given, record_wr
             .parents = parts_of(text_at(field::parents), " "),
             .author = text_in_utf_8(text_at(field::author)),
             .author_email = text_in_utf_8(text_at(field::author_email)),
-            .authored = time_in(text_at(field::authored)),
+            .authored = fixed(time_in(text_at(field::authored))),
             .committer = text_in_utf_8(text_at(field::committer)),
             .committer_email = text_in_utf_8(text_at(field::committer_email)),
-            .committed = time_in(text_at(field::committed)),
+            .committed = fixed(time_in(text_at(field::committed))),
             .refs = {std::from_range, refs | std::views::transform(text_in_utf_8)},
             .subject = text_in_utf_8(text_at(field::subject)),
             .body = text_in_utf_8(text_at(field::body)),
@@ -80,27 +80,28 @@ void list_the_commits(const arguments &before, const arguments &given, record_wr
     git.finish();
 }
 
-std::string_view word_for(char letter)
+change_of_a_file word_for(char letter)
 {
+    using enum change_of_a_file;
     switch (letter) {
     case '.':
-        return "unchanged";
+        return unchanged;
     case 'M':
-        return "modified";
+        return modified;
     case 'T':
-        return "type changed";
+        return type_changed;
     case 'A':
-        return "added";
+        return added;
     case 'D':
-        return "deleted";
+        return deleted;
     case 'R':
-        return "renamed";
+        return renamed;
     case 'C':
-        return "copied";
+        return copied;
     case 'U':
-        return "unmerged";
+        return unmerged;
     default:
-        return "unknown";
+        return unknown;
     }
 }
 
@@ -144,8 +145,8 @@ void list_the_changes(const arguments &before, const arguments &given, record_wr
             .path = bytes_of(line).subspan(start), .original_path = {}, .staged = {}, .unstaged = {}};
         std::string original_path;
         if (kind == '?' || kind == '!') {
-            made.staged = "unchanged";
-            made.unstaged = kind == '?' ? "untracked" : "ignored";
+            made.staged = change_of_a_file::unchanged;
+            made.unstaged = kind == '?' ? change_of_a_file::untracked : change_of_a_file::ignored;
         } else {
             made.staged = word_for(line.at(2));
             made.unstaged = word_for(line.at(3));

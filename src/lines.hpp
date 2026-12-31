@@ -66,8 +66,8 @@ class lines_of_a_text
     void put(std::vector<char> &into, std::string_view line)
     {
         check_the_format<records::line_of_a_text>();
-        cbor::structs::encode(into,
-                              records::line_of_a_text{.number = ++number_, .text = text_in_utf_8(line)});
+        cbor::schema::encode(into,
+                             records::line_of_a_text{.number = ++number_, .text = text_in_utf_8(line)});
     }
 
     std::string begun_;

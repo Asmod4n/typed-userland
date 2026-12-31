@@ -31,14 +31,14 @@ void list_the_mounts(const arguments &given, record_writer &output)
         if (const std::optional<room> space = room_of(each.target)) {
             const std::uint64_t used = difference_of(space->blocks, space->free_blocks);
             const std::uint64_t used_files = difference_of(space->files, space->free_files);
-            made.size = product_of(space->blocks, space->bytes_in_a_block);
-            made.used = product_of(used, space->bytes_in_a_block);
-            made.available = product_of(space->available_blocks, space->bytes_in_a_block);
-            made.used_percent = percent_of(used, space->available_blocks);
-            made.inodes = space->files;
-            made.inodes_used = used_files;
-            made.inodes_available = space->free_files;
-            made.inodes_used_percent = percent_of(used_files, space->free_files);
+            made.size = {true, product_of(space->blocks, space->bytes_in_a_block)};
+            made.used = {true, product_of(used, space->bytes_in_a_block)};
+            made.available = {true, product_of(space->available_blocks, space->bytes_in_a_block)};
+            made.used_percent = fixed(percent_of(used, space->available_blocks));
+            made.inodes = {true, space->files};
+            made.inodes_used = {true, used_files};
+            made.inodes_available = {true, space->free_files};
+            made.inodes_used_percent = fixed(percent_of(used_files, space->free_files));
         }
         output.write_record(made);
     }

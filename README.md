@@ -42,16 +42,20 @@ no record it writes `55799(undefined)`, 4 bytes. EDN has the same tag as text: i
 
 ## The format of a record
 
-Every record that a tool makes stands behind a tag that names its format and the version of it: `100201({"name": ...})` is a
-file, version 1. The number belongs to the format and not to the name of the tool, so `ls`, `stat` and `find` give the same one,
+Every record that a tool makes stands behind a tag that names its format and the version of it: `100202({"name": ...})` is a
+file, version 2. The number belongs to the format and not to the name of the tool, so `ls`, `stat` and `find` give the same one,
 and another program can give it too. Where the fields change, that is a new version with the next number.
 
+- As CBOR, a record is the array of `cbor::schema`: the values only, each at its place. Numbers, times, addresses and words such as
+  the type of a file have a fixed size. Texts and lists have the size that they need. As EDN, a record has the names of its fields. Each tool reads both.
 - `src/records.hpp` has every record as a struct, each with its tag. A program in C++ includes it and reads the output with
-  `cbor::structs::decode`.
+  `cbor::schema::decode`.
 - `src/kinds.inc` lists each number with the names and the types of the fields. The compiler compares the two, so a record that
   changed with no new version does not compile.
 - For `ip`, `lsblk`, `findmnt`, `lscpu`, `journalctl` and `systemctl`, the original chooses the fields, and the list has `*`.
-- `cut` makes a record that only this call has, so it has no tag of a format.
+- `cut` and `tuql` make records that only this call has. Those, the foreign ones and the ones with `*` stand behind tag 104301. The names of their
+  fields stand once, in an item with tag 104701 before the first record of a shape, and each record has the number of its shape. A part of such a
+  stream that was cut off by bytes has no names, and a tool refuses it.
 
 ## One program
 
@@ -151,7 +155,7 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
   - A field has one kind in the whole input. A list and a map have the order of their bytes.
   - A plain text goes in with `<`: `where "text like '%ERROR%'" <app.log | show number text`. Each line is a record with `number` and
     `text`. A line that is no UTF-8 is a byte string, and a line of more than 960 KiB is an error. A text that starts with `{`, with
-    the number of a tag and its bracket such as `100201(`, or with one of the two in an array, is records in EDN or JSON and not lines.
+    the number of a tag and its bracket such as `100202(`, or with one of the two in an array, is records in EDN or JSON and not lines.
     Only `where` does this.
   - Without any quotes, each word is an argument: `where resident gt 100000000 and user = root and name like py%`. `>` and `<` belong to
     the shell, so `gt`, `ge`, `lt`, `le`, `eq` and `ne` stand for them, and also `-gt` as in `test`. What stands behind a comparison is always a
