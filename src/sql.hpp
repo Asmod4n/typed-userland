@@ -2,6 +2,8 @@
 #ifndef TYPED_SQL_HPP
 #define TYPED_SQL_HPP
 
+#include "record.hpp"
+
 #include <iosfwd>
 #include <span>
 #include <string>
@@ -19,6 +21,12 @@ namespace typed
 /// record of the input for which the condition is true to `take`, as it came, one after the other.
 void pass_the_records_that_fit(const std::string &condition, std::span<const std::string_view> arguments,
                                std::istream &input, const std::function<void(std::span<const char>)> &take);
+
+/// Gives each row of the answer of one select as a record. Each table is a tool that this program starts.
+/// Each
+/// `?` takes one of the arguments, as in the condition.
+void give_the_answer(const std::string &statement, std::span<const std::string_view> arguments,
+                     const std::function<void(const record &)> &take);
 
 } // namespace typed
 

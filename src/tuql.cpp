@@ -1,0 +1,33 @@
+// tuql statement [value...]: one select of SQL over the records of the typed tools. Each table is a tool,
+// which this program starts itself: `from ps`, and `from run('git log -n 20')`. Without any quotes, each word
+// is an argument: tuql select name from ps where user = root
+#include "sql.hpp"
+#include "tool.hpp"
+#include "tools.hpp"
+#include "words.hpp"
+
+namespace
+{
+
+using namespace typed;
+
+void answer(const arguments &given, record_writer &output)
+{
+    if (given.empty())
+        throw std::invalid_argument{
+            "use: tuql select name, resident from ps where user = root, or as one text: tuql "
+            "\"select name, resident from ps where user = ?\" root"};
+    const auto write = [&output](const record &made) { output.write_fields(made); };
+    if (given.front() == "select" || given.front() == "SELECT") {
+        const sql_of_words made = sql_from_words(given, words::of_a_statement);
+        return give_the_answer(made.text, made.values, write);
+    }
+    give_the_answer(std::string{given.front()}, std::span{given}.subspan(1), write);
+}
+
+} // namespace
+
+int typed::tools::tuql(const call &from)
+{
+    return run(role::of_its_own, from, answer);
+}

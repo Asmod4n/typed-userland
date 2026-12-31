@@ -28,6 +28,8 @@ class running_original
 {
   public:
     running_original(std::string_view name, const std::vector<std::string_view> &given);
+    /// This program itself, which works for the tool that the first word names and gives records.
+    explicit running_original(const std::vector<std::string> &command);
     running_original(const running_original &) = delete;
     running_original &operator=(const running_original &) = delete;
     running_original(running_original &&) = delete;
@@ -39,6 +41,8 @@ class running_original
     void finish();
 
   private:
+    void start(const std::string &program, std::vector<std::string> words);
+
     struct state;
     std::unique_ptr<state> state_;
 };

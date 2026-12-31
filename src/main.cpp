@@ -29,6 +29,7 @@ constexpr std::array every_tool{
     tool{"stat", tools::stat},
     tool{"tac", tools::tac},
     tool{"tail", tools::tail},
+    tool{"tuql", tools::tuql},
     tool{"uname", tools::uname},
     tool{"uniq", tools::uniq},
     tool{"values", tools::values},

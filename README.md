@@ -84,6 +84,20 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
 - `ls [folder]`: every entry with every field, always. The receiver chooses. The fields are `name` (bytes), `type`,
   `hidden`, `permissions` (a number), `user`, `group`, `user_id`, `group_id`, `size`, `allocated`, `links`, `inode`,
   `device`, `modified`, `accessed`, `changed`, `created` and `target` (of a link).
+- `tuql`: a whole `select` of SQL (Typed Userland Query Language), which SQLite reads. Each table is a tool, and `tuql` starts it itself:
+  `tuql select name, resident from ps where user = root order by resident desc limit 5`.
+  - A command with arguments stands as it is where there are no quotes: `tuql select author from git log -n 20`. In one text of SQL it is
+    `run('git log -n 20')`. A name of a file with a blank in it does not go in yet.
+  - `join`, `group by`, `with` and the functions of SQLite work: `tuql 'select user, count(*) as n from ps group by user'`. `all` stands for `*`,
+    which the shell takes. A path into a record stands in double quotes: `"processes[0].id"`.
+  - A field that stands as it is keeps its type. What a function makes is a number, a text or bytes: `max(started)` is a text. A field with no value
+    is not there. `order by` puts such records first.
+  - Only what stands in the list of `src/source.cpp` can start: tools that read, with the options that are harmless. No shell reads the command. There is
+    no other statement than `select`, no file, and no function that does more than compute. A value goes in with `?`, as in `where`, and it
+    is never a command. A text in the place of a number is an error.
+  - Behind `limit`, `group by` and `select`, a word is one name, so `"$name"` brings no SQL in. Without the double quotes the shell makes several
+    words of it: write them in a script.
+  - `tuql` holds all records of each table in memory, 256 MiB at most, and a join compares each record with each one.
 - `df`: every mount, with `source`, `target`, `type`, `size`, `used`, `available` (bytes), `used_percent`, `inodes`,
   `inodes_used`, `inodes_available` and `inodes_used_percent`.
 - `ps`: every process, from `/proc`. `src/records.hpp` lists the fields: names and arguments, users and groups, times, memory,
@@ -127,6 +141,9 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
     `text`. A line that is no UTF-8 is a byte string, and a line of more than 960 KiB is an error. A text that starts with `{`, with
     the number of a tag and its bracket such as `100201(`, or with one of the two in an array, is records in EDN or JSON and not lines.
     Only `where` does this.
+  - Without any quotes, each word is an argument: `where resident gt 100000000 and user = root and name like py%`. `>` and `<` belong to
+    the shell, so `gt`, `ge`, `lt`, `le`, `eq` and `ne` stand for them, and also `-gt` as in `test`. What stands behind a comparison is always a
+    value. The list of `in` is `state in listen, established`. Brackets need the one text in quotes.
   - In a script, a value goes in as an argument and never into the text: `where "name = ? and size > ?" "$name" 5`. It is a text like
     `'...'`, and nobody reads it as SQL. In `like ?` a `%` stays a `%` of the pattern.
   - `ip(text)` is the first address in a text, `clock(text)` the time of the day of its first time, and `day(text)` the day, as the

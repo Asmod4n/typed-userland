@@ -23,6 +23,7 @@ namespace typed::tools
 [[nodiscard]] int stat(const call &from);
 [[nodiscard]] int tac(const call &from);
 [[nodiscard]] int tail(const call &from);
+[[nodiscard]] int tuql(const call &from);
 [[nodiscard]] int uname(const call &from);
 [[nodiscard]] int uniq(const call &from);
 [[nodiscard]] int values(const call &from);

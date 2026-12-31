@@ -527,6 +527,77 @@ for pattern in 192.0.2.42/24 192.0.2.0/33 '192.%' "1.2.3.4', 5" ''; do refuses_t
 network_field() { printf "{\"a\": IP'192.0.2.0/24'}" | "$bin/where" a like 192.0.2.0/24; }; fault "like: a network is no address" network_field
 fault "like: a number" "$bin/where" size like 5 <"$work/seq"
 
+# tuql: a whole select over the tools
+mkdir "$work/t"; printf 12345 >"$work/t/five"; printf 1 >"$work/t/one"; ln -s five "$work/t/link"; touch -d 2026-12-17T05:00:00Z "$work/t/five"
+ask() { "$bin/tuql" "$@" | "$bin/show" --raw | sed 's/^55799(\(.*\))$/\1/' | tr '\n' ' '; }
+is "tuql: fields" "{\"name\": 'five', \"size\": 5} " "$(ask "select name, size from run('ls $work/t') where size = 5 and type = 'file'")"
+is "tuql: with no quotes" "{\"name\": 'five', \"size\": 5} " "$(ask select name, size from ls "$work/t" where size -eq 5 and type = file)"
+is "tuql: the order" "{\"name\": 'one'} {\"name\": 'five'} " "$(ask select name from ls "$work/t" where type = file order by size)"
+is "tuql: count" '{"n": 3} ' "$(ask "select count(*) as n from run('ls $work/t')")"
+is "tuql: a join" "{\"name\": 'five', \"type\": \"file\"} " "$(ask "select a.name, b.type from run('ls $work/t') as a join run('stat $work/t/five') as b on a.inode = b.inode")"
+is "tuql: a join with no quotes" "{\"name\": 'five', \"type\": \"file\"} " "$(ask select a.name, b.type from ls "$work/t" as a join stat "$work/t/five" as b on a.inode = b.inode)"
+is "tuql: between, in and not like" "{\"name\": 'five'} " "$(ask select name from ls "$work/t" where size between 2 and 5 and type in file, folder and name not like o%)"
+is "tuql: a time" "{\"name\": 'five'} " "$(ask select name from ls "$work/t" where modified = 2026-12-17T06:00:00+01:00)"
+is "tuql: a time stays a time" "$("$bin/ls" "$work/t/five" | "$bin/cut" modified | "$bin/show" --raw | sed 's/^55799(\(.*\))$/\1/')" "$(ask "select modified from run('ls $work/t/five')" | sed 's/ $//')"
+is "tuql: all fields are the record" "$("$bin/uname" | "$bin/show" --raw | sed 's/^55799([0-9]*(\(.*\)))$/\1/')" "$(ask select all from uname | sed 's/ $//')"
+is "tuql: an argument is a value" "{\"name\": 'five'} " "$(ask "select name from run('ls $work/t') where name = ? and size > ?" five 4)"
+is "tuql: EDN" "{\"name\": 'five'} " "$(ask "select name from run('ls $work/t') where modified = DT'2026-12-17T05:00:00Z' and name = h'66697665'")"
+is "tuql: a bool" "1 " "$(ask "select count(*) as n from run('ls $work/t') where hidden = false and size = 5" | tr -dc '0-9 ' | sed 's/^ *//')"
+is "tuql: a hidden secret is not there" "{\"name\": \"MYSQL_PWD\"} " "$(MYSQL_PWD=hunter2 ask select name, value from env where name = MYSQL_PWD | tr "'" '"')"
+is "tuql: no process has it" "undefined " "$(ask select id from ps where user = "x or 1=1")"
+is "tuql: a value is no field" "undefined " "$(ask select id from ps where user = user)"
+is "where: with no quotes" "5 " "$("$bin/ls" "$work/t" | "$bin/where" size gt 1 and type = file and size le 5 | "$bin/show" size | cells | tr '\n' ' ')"
+is "where: is null with no quotes" "2" "$("$bin/ls" "$work/t" | "$bin/where" target is null | "$bin/wc" | "$bin/show" records | cells)"
+cd "$work/t"
+while IFS= read -r wrong; do fault "tuql refuses: $wrong" "$bin/tuql" "$wrong"; done <<'END'
+attach 'x' as x
+vacuum into 'x'
+pragma temp_store
+insert into ps values (1)
+delete from ps
+create table x(a)
+explain select id from ps
+select id from ps; select 1
+select id into x from ps
+select * from sqlite_master
+select * from json_each('[1]')
+select * from pragma_database_list
+select load_extension('x')
+select readfile('/etc/passwd')
+select sqlite_version()
+with recursive c(x) as (select 1 union all select x + 1 from c) select x from c
+select * from run('git log --output=x')
+select * from run('git diff')
+select * from run('sh -c id')
+select * from run('ps; id')
+select * from run('systemctl stop x')
+select * from run('journalctl --vacuum-size=1')
+select * from run('ip link set lo down')
+select * from run('ip netns exec x id')
+select * from run('find . -delete')
+select * from run('date -s 2020-01-01')
+select * from run('tuql select')
+select * from run('/bin/ls')
+select * from run('wc')
+select * from run('ls /not/there')
+select * from run(ps
+select * from "rm x"
+select id, id from ps
+select nme from ps
+select rowid from ps
+select id from ps where id > 'big'
+select id from ps where id in (1, 'big')
+select id from ps where started > 'soon'
+select id from ps where name = x'ff'
+select id from ps where id like '1%'
+END
+for wrong in "limit 1 union select 1" "order by id;" "where id"; do fault "tuql refuses with no quotes: $wrong" "$bin/tuql" select id from ps limit "$wrong"; done
+fault "tuql: the command is no value of an argument" "$bin/tuql" "select * from run(?)" ps
+fault "tuql: a number beside an expression" "$bin/tuql" "select id from ps where length(name) > ?" 5
+fault "tuql: a file that git would write" "$bin/tuql" select author from git log --output=x
+is "tuql: nothing wrote a file" "five link one" "$(echo *)"
+cd - >/dev/null
+
 # cat is for plain text, and it has no typed form.
 is "cat is not a tool" "2 no" "$(typed_cat() { "$bin/typed-userland" cat "$0" >/dev/null 2>&1; }; typed_cat; echo "$? $([ -e "$bin/cat" ] && echo yes || echo no)")"
 

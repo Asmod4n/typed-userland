@@ -82,7 +82,8 @@ device_parts parts_of_the_device(std::uint32_t device) noexcept
 
 file_status status_of(const std::filesystem::path &file)
 {
-    struct statx found{};
+    struct statx found {
+    };
     if (::statx(AT_FDCWD, file.c_str(), AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS | STATX_BTIME, &found) != 0)
         throw std::system_error{errno, std::generic_category(), "the status of a file"};
     constexpr std::uint32_t every_permission = 07777;
@@ -165,7 +166,8 @@ destination destination_of(output which) noexcept
     const int number = which == output::results ? STDOUT_FILENO : STDERR_FILENO;
     if (::isatty(number) == 1)
         return destination::terminal;
-    struct stat status{};
+    struct stat status {
+    };
     return ::fstat(number, &status) == 0 && S_ISREG(status.st_mode) ? destination::file : destination::pipe;
 }
 
@@ -201,9 +203,23 @@ running_original::running_original(std::string_view name, const std::vector<std:
     : state_{std::make_unique<state>()}
 {
     state_->name = name;
-    const std::filesystem::path original = path_of_the_original(name);
     std::vector<std::string> words{state_->name};
     words.insert(words.end(), given.begin(), given.end());
+    start(path_of_the_original(name).string(), std::move(words));
+}
+
+running_original::running_original(const std::vector<std::string> &command)
+    : state_{std::make_unique<state>()}
+{
+    state_->name = command.at(0);
+    // The kernel names the file that runs now, so nobody can put another program in its place.
+    std::vector<std::string> words{"this-program"};
+    words.append_range(command);
+    start("/proc/self/exe", std::move(words));
+}
+
+void running_original::start(const std::string &program, std::vector<std::string> words)
+{
     std::vector<char *> argv(std::from_range,
                              words | std::views::transform([](std::string &word) { return word.data(); }));
     argv.push_back(nullptr);
@@ -219,10 +235,10 @@ running_original::running_original(std::string_view name, const std::vector<std:
     if (fault == 0)
         fault = ::posix_spawn_file_actions_adddup2(&actions, in.number(), STDOUT_FILENO);
     if (fault == 0)
-        fault = ::posix_spawn(&state_->process, original.c_str(), &actions, nullptr, argv.data(), ::environ);
+        fault = ::posix_spawn(&state_->process, program.c_str(), &actions, nullptr, argv.data(), ::environ);
     ::posix_spawn_file_actions_destroy(&actions);
     if (fault != 0)
-        throw std::system_error{fault, std::generic_category(), original.string()};
+        throw std::system_error{fault, std::generic_category(), program};
 }
 
 running_original::~running_original()
@@ -254,7 +270,8 @@ void running_original::finish()
 
 std::string start_of_the_input(std::size_t most)
 {
-    struct stat input{};
+    struct stat input {
+    };
     if (::fstat(STDIN_FILENO, &input) != 0)
         return {};
     std::string start(most, '\0');
@@ -292,7 +309,8 @@ std::vector<mount> every_mount()
 
 std::optional<room> room_of(const std::string &target) noexcept
 {
-    struct statvfs found{};
+    struct statvfs found {
+    };
     if (::statvfs(target.c_str(), &found) != 0)
         return std::nullopt;
     return room{.bytes_in_a_block = found.f_frsize,

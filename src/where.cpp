@@ -5,6 +5,7 @@
 #include "sql.hpp"
 #include "tool.hpp"
 #include "tools.hpp"
+#include "words.hpp"
 
 #include <array>
 
@@ -45,10 +46,16 @@ void filter(const arguments &given, record_writer &output)
     if (given.size() == 1 || (!given.empty() && takes_arguments(given.front())))
         return pass_the_records_that_fit(std::string{given.front()}, std::span{given}.subspan(1), std::cin,
                                          [&output](std::span<const char> item) { output.write(item); });
-    if (given.size() != 3)
-        throw std::invalid_argument{
-            "use: where \"size > 5 and name like '%.log'\", a condition of SQL, or where "
-            "field eq|ne|lt|le|gt|ge|has|like value"};
+    if (given.empty())
+        throw std::invalid_argument{"use: where size gt 5 and name like %.log, or as one text of SQL: where "
+                                    "\"size > 5 and name like '%.log'\""};
+    constexpr auto other_words = std::to_array<std::string_view>({"has", "like"});
+    if (given.size() != 3 || (!std::ranges::contains(comparisons, given.at(1), &comparison::word) &&
+                              !std::ranges::contains(other_words, given.at(1)))) {
+        const sql_of_words made = sql_from_words(given, words::of_a_condition);
+        return pass_the_records_that_fit(made.text, made.values, std::cin,
+                                         [&output](std::span<const char> item) { output.write(item); });
+    }
     const field_name name{given.at(0)};
     const auto chosen = std::ranges::find(comparisons, given.at(1), &comparison::word);
     const bool asks_for_a_part = given.at(1) == "has";

@@ -1,0 +1,186 @@
+#include "words.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <format>
+#include <locale>
+#include <ranges>
+#include <stdexcept>
+
+namespace typed
+{
+namespace
+{
+
+struct comparison_in_a_shell {
+    std::string_view word;
+    std::string_view in_sql;
+};
+/// `>` belongs to the shell, so `gt` and the `-gt` of `test` stand for it.
+constexpr auto comparisons = std::to_array<comparison_in_a_shell>(
+    {{"=", "="},   {"==", "="},   {"eq", "="},      {"-eq", "="},    {"!=", "<>"}, {"<>", "<>"},
+     {"ne", "<>"}, {"-ne", "<>"}, {"<", "<"},       {"lt", "<"},     {"-lt", "<"}, {"<=", "<="},
+     {"le", "<="}, {"-le", "<="}, {">", ">"},       {"gt", ">"},     {"-gt", ">"}, {">=", ">="},
+     {"ge", ">="}, {"-ge", ">="}, {"like", "like"}, {"glob", "glob"}});
+
+/// The words that end a table, where the last one is not a part of its command.
+constexpr auto words_behind_a_table = std::to_array<std::string_view>(
+    {"as", "join", "left", "inner", "cross", "on", "where", "group", "order", "having", "limit"});
+
+bool is_the_word(std::string_view given, std::string_view word)
+{
+    const auto small = [](char each) { return std::tolower(each, std::locale::classic()); };
+    return std::ranges::equal(given, word, {}, small);
+}
+
+class translator
+{
+  public:
+    explicit translator(std::span<const std::string_view> given) : rest_{given} {}
+
+    sql_of_words statement()
+    {
+        while (!rest_.empty()) {
+            const std::string_view word = take();
+            if (is_the_word(word, "from") || is_the_word(word, "join")) {
+                add(word);
+                table();
+                values_are_fields_ = false;
+                is_a_condition_ = false;
+            } else if (is_the_word(word, "all") && !is_a_condition_) {
+                add("*");
+            } else {
+                if (std::ranges::any_of(words_behind_a_table,
+                                        [word](std::string_view each) { return is_the_word(word, each); }))
+                    is_a_condition_ = false;
+                if (is_the_word(word, "on") || is_the_word(word, "where") || is_the_word(word, "having")) {
+                    is_a_condition_ = true;
+                    values_are_fields_ = is_the_word(word, "on");
+                }
+                other(word);
+            }
+        }
+        return std::move(made_);
+    }
+    sql_of_words condition()
+    {
+        is_a_condition_ = true;
+        while (!rest_.empty())
+            other(take());
+        return std::move(made_);
+    }
+
+  private:
+    std::string_view take()
+    {
+        if (rest_.empty())
+            throw std::invalid_argument{std::format("something is missing behind {:?}", made_.text)};
+        const std::string_view word = rest_.front();
+        rest_ = rest_.subspan(1);
+        return word;
+    }
+    void add(std::string_view text)
+    {
+        if (!made_.text.empty())
+            made_.text += ' ';
+        made_.text += text;
+    }
+
+    void other(std::string_view word)
+    {
+        if (is_a_condition_) {
+            const auto found = std::ranges::find_if(comparisons, [word](const comparison_in_a_shell &each) {
+                return is_the_word(word, each.word);
+            });
+            if (found != comparisons.end()) {
+                add(found->in_sql);
+                if (values_are_fields_)
+                    name(take());
+                else
+                    value(take());
+                return;
+            }
+            if (is_the_word(word, "between")) {
+                add(word);
+                value(take());
+                if (!is_the_word(take(), "and"))
+                    throw std::invalid_argument{"between takes two values with and: between 5 and 9"};
+                add("and");
+                value(take());
+                return;
+            }
+            if (is_the_word(word, "in"))
+                return list();
+        }
+        name(word);
+    }
+
+    /// One name, which can be a path and can have the comma of a list behind it. A blank, a bracket or a
+    /// quote in it is an error, so that a variable of a script brings no SQL in.
+    void name(std::string_view word)
+    {
+        const auto is_of_a_name = [](char each) {
+            return std::isalnum(each, std::locale::classic()) || each == '_' || each == '.' || each == ',' ||
+                   std::bit_cast<signed char>(each) < 0;
+        };
+        if (word.empty() || !std::ranges::all_of(word, is_of_a_name))
+            throw std::invalid_argument{std::format("{:?} is no name. A value stands behind a comparison, "
+                                                    "and all other SQL goes in as one text in quotes",
+                                                    word)};
+        add(word);
+    }
+    void value(std::string_view held)
+    {
+        add("?");
+        made_.values.push_back(held);
+    }
+    /// `in a, b, c`
+    void list()
+    {
+        add("in (");
+        while (true) {
+            const std::string_view word = take();
+            const bool has_a_comma = word.ends_with(',');
+            value(word.substr(0, word.size() - (has_a_comma ? 1U : 0U)));
+            if (!has_a_comma)
+                break;
+            made_.text += ',';
+        }
+        add(")");
+    }
+
+    /// The command of a table is every word up to the next one of SQL: `from git log -n 20 where ...`. The
+    /// name of the tool names the table, where nothing else does.
+    void table()
+    {
+        std::string command{take()};
+        const std::string tool = command;
+        while (!rest_.empty() && std::ranges::none_of(words_behind_a_table, [this](std::string_view each) {
+            return is_the_word(rest_.front(), each);
+        }))
+            command += std::format(" {}", take());
+        if (command.contains('"'))
+            throw std::invalid_argument{"a command has no quote in it here"};
+        add(std::format("\"{}\"", command));
+        if (command != tool && (rest_.empty() || !is_the_word(rest_.front(), "as"))) {
+            add("as");
+            name(tool);
+        }
+    }
+
+    std::span<const std::string_view> rest_;
+    sql_of_words made_;
+    bool is_a_condition_ = false;
+    bool values_are_fields_ = false;
+};
+
+} // namespace
+
+sql_of_words sql_from_words(std::span<const std::string_view> given, words of)
+{
+    translator work{given};
+    return of == words::of_a_statement ? work.statement() : work.condition();
+}
+
+} // namespace typed
