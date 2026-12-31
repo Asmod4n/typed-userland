@@ -1,5 +1,7 @@
 #include "words.hpp"
 
+#include "source.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -152,17 +154,18 @@ class translator
     /// name of the tool names the table, where nothing else does.
     void table()
     {
-        std::string command{take()};
-        const std::string tool = command;
+        const std::string tool{take()};
+        std::vector<std::string> command{tool};
         while (!rest_.empty() && std::ranges::none_of(words_behind_a_table, [this](std::string_view each) {
             return is_the_word(rest_.front(), each);
         }))
-            command += std::format(" {}", take());
-        if (command.contains('\''))
-            throw std::invalid_argument{"a command has no quote in it here"};
+            command.emplace_back(take());
+        const bool has_arguments = command.size() > 1;
         // The input is no command.
-        add(command == name_of_the_input ? command : std::format("run('{}')", command));
-        if (command != tool && (rest_.empty() || !is_the_word(rest_.front(), "as"))) {
+        add(!has_arguments && tool == name_of_the_input
+                ? tool
+                : std::format("run({})", in_quotes(text_of_a_command(command), '\'')));
+        if (has_arguments && (rest_.empty() || !is_the_word(rest_.front(), "as"))) {
             add("as");
             name(tool);
         }

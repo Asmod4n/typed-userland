@@ -68,18 +68,76 @@ bool stands_in(std::string_view list, std::string_view word)
                                  word);
 }
 
+std::vector<std::string> words_of(std::string_view rest)
+{
+    std::vector<std::string> made;
+    for (skip_blanks(rest); !rest.empty(); skip_blanks(rest)) {
+        if (!rest.starts_with('"')) {
+            const std::string_view word = rest.substr(0, rest.find_first_of(" \""));
+            made.emplace_back(word);
+            rest.remove_prefix(word.size());
+        } else if (std::optional<std::string> word = take_the_quoted(rest)) {
+            made.push_back(*std::move(word));
+        } else {
+            throw std::invalid_argument{"a double quote in the command has no end"};
+        }
+        if (!rest.empty() && !rest.starts_with(' '))
+            throw std::invalid_argument{"in a command, a double quote stands around a whole word"};
+    }
+    return made;
+}
+
 } // namespace
+
+std::string in_quotes(std::string_view text, char quote)
+{
+    std::string made{quote};
+    for (const char each : text) {
+        if (each == quote)
+            made += quote;
+        made += each;
+    }
+    return made += quote;
+}
+
+std::optional<std::string> take_the_quoted(std::string_view &rest)
+{
+    const char quote = rest.at(0);
+    std::string made;
+    while (true) {
+        rest.remove_prefix(1);
+        const std::size_t end = rest.find(quote);
+        if (end == std::string_view::npos)
+            return std::nullopt;
+        made += rest.substr(0, end);
+        rest.remove_prefix(end);
+        rest.remove_prefix(1);
+        if (!rest.starts_with(quote))
+            return made;
+        made += quote;
+    }
+}
+
+void skip_blanks(std::string_view &rest)
+{
+    rest.remove_prefix(std::ranges::min(rest.find_first_not_of(' '), rest.size()));
+}
+
+std::string text_of_a_command(const std::vector<std::string> &words)
+{
+    return words | std::views::transform([](const std::string &word) {
+               return word.empty() || word.find_first_of(" \"") != std::string::npos ? in_quotes(word, '"')
+                                                                                     : word;
+           }) |
+           std::views::join_with(' ') | std::ranges::to<std::string>();
+}
 
 std::vector<std::string> words_of_an_allowed_command(std::string_view command)
 {
     const auto refuse = [command](std::string_view why) {
         throw std::invalid_argument{std::format("{:?} is not allowed here: {}", command, why)};
     };
-    const std::vector<std::string> words(
-        std::from_range,
-        command | std::views::split(' ') | std::views::filter([](auto part) {
-            return !std::ranges::empty(part);
-        }) | std::views::transform([](auto part) { return std::string{std::string_view{part}}; }));
+    const std::vector<std::string> words = words_of(command);
     // A path with the end of a line or a zero in it is no word that a person writes.
     if (std::ranges::any_of(command, [](char each) { return std::bit_cast<unsigned char>(each) < ' '; }))
         refuse("it has a control character");
@@ -106,7 +164,7 @@ std::vector<std::string> words_of_an_allowed_command(std::string_view command)
             rest = rest.subspan(1);
             continue;
         }
-        if (word.starts_with('-') || rule->names_of_files == files::none)
+        if (word.empty() || word.starts_with('-') || rule->names_of_files == files::none)
             refuse(std::format("{:?} is not in the list for {}", word, rule->tool));
         has_a_file = true;
     }

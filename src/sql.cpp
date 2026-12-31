@@ -713,10 +713,7 @@ constexpr auto functions_that_only_compute = std::to_array<std::string_view>(
 /// A name in double quotes, where a quote stands twice.
 std::string name_in_sql(std::string_view name)
 {
-    std::string made{'"'};
-    for (const char each : name)
-        made.append(each == '"' ? "\"\"" : std::string_view{&each, 1});
-    return made += '"';
+    return in_quotes(name, '"');
 }
 
 /// What every value of a column is. A column that has no value anywhere has none, and one with two kinds is
@@ -1142,23 +1139,31 @@ std::string name_of_a_command(std::ptrdiff_t place)
     return std::format("command {}", place);
 }
 
-/// Reads `(ps)` or `('git log -n 20')` behind `run`. Gives the command, and how many characters it took.
-std::pair<std::string, std::size_t> command_in(std::string_view behind)
+/// Takes `(ps)` or `('git log -n 20')`, which stands behind `run`, and gives the command.
+std::string take_the_command(std::string_view &rest)
 {
     const auto refuse = [] {
         throw std::invalid_argument{"run takes a command that stands in the statement: run(ps), or "
                                     "run('git log -n 20')"};
     };
-    const std::size_t start = behind.find_first_not_of(' ', 1);
-    const bool is_quoted = start != std::string_view::npos && behind.at(start) == '\'';
-    const std::size_t first = is_quoted ? start + 1 : start;
-    const std::size_t end = behind.find(is_quoted ? '\'' : ')', first);
-    if (start == std::string_view::npos || end == std::string_view::npos)
+    rest.remove_prefix(1);
+    skip_blanks(rest);
+    std::string command;
+    if (rest.starts_with('\'')) {
+        std::optional<std::string> quoted = take_the_quoted(rest);
+        if (!quoted)
+            refuse();
+        command = held_in(std::move(quoted));
+        skip_blanks(rest);
+    } else {
+        const std::string_view plain = rest.substr(0, rest.find(')'));
+        command = plain;
+        rest.remove_prefix(plain.size());
+    }
+    if (!rest.starts_with(')'))
         refuse();
-    const std::size_t bracket = is_quoted ? behind.find_first_not_of(' ', end + 1) : end;
-    if (bracket == std::string_view::npos || behind.at(bracket) != ')')
-        refuse();
-    return {std::string{behind.substr(first, end - first)}, bracket + 1};
+    rest.remove_prefix(1);
+    return command;
 }
 
 /// Takes the values in the diagnostic notation out of the condition. SQL is stepped over here
@@ -1233,16 +1238,15 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
             const bool is_a_number = std::ranges::all_of(
                 word, [](char each) { return std::isdigit(each, std::locale::classic()); });
             if (word == "run" && behind.starts_with('(')) {
-                const auto [command, size] = command_in(behind);
-                const std::vector<std::string> parts = words_of_an_allowed_command(command);
-                const std::string clean = parts | std::views::join_with(' ') | std::ranges::to<std::string>();
+                rest.remove_prefix(word.size());
+                const std::vector<std::string> parts = words_of_an_allowed_command(take_the_command(rest));
+                const std::string clean = text_of_a_command(parts);
                 const auto known = std::ranges::find(made.commands, clean);
                 const auto place = std::ranges::distance(made.commands.begin(), known);
                 // One word can be the name of the table as well.
                 made.text += parts.size() == 1 ? clean : name_in_sql(name_of_a_command(place));
                 if (known == made.commands.end())
                     made.commands.push_back(clean);
-                rest.remove_prefix(word.size() + size);
                 continue;
             }
             // SQLite compares its own bytes with no text and asks nobody, so they are never equal to a field.
@@ -1370,9 +1374,9 @@ constexpr sqlite3_module module_of_a_source = [] {
             for (const stored_column &each : from.columns())
                 std::format_to(std::back_inserter(columns), "{}{}", columns.empty() ? "" : ", ",
                                each.declaration());
-            // A table needs a column, and nobody can name this one: SQLite reads no empty name.
+            // A table needs a column. This one has no name and no value, so it never stands in an answer.
             if (columns.empty())
-                columns = R"("" hidden)";
+                columns = R"("")";
             if (sqlite3_declare_vtab(in, std::format("create table s({})", columns).c_str()) != SQLITE_OK)
                 throw std::invalid_argument{std::format("the fields of {} cannot be columns: {}",
                                                         from.command(), sqlite3_errmsg(in))};
@@ -1423,6 +1427,8 @@ constexpr sqlite3_module module_of_a_source = [] {
     made.xColumn = [](sqlite3_vtab_cursor *cursor, sqlite3_context *destination, int wanted) noexcept {
         return table().guard([&] {
             const place_in_a_source &now = place_of(cursor);
+            if (now.from->columns().empty())
+                return;
             const stored_column &from = now.from->columns().at(std::bit_cast<unsigned>(wanted));
             if (const std::optional<value> held =
                     from.value_in(now.from->items().at(now.row), held_in(now.fields)))
@@ -1773,7 +1779,8 @@ void give_the_answer(const std::string &statement_in_sql, std::span<const std::s
     for (const int place : std::views::iota(0, count)) {
         std::vector<char> key;
         cbor::structs::encode(key, std::string_view{sqlite3_column_name(whole.get(), place)});
-        if (std::ranges::contains(keys, key))
+        if (std::ranges::contains(keys, key) &&
+            !std::string_view{sqlite3_column_name(whole.get(), place)}.empty())
             throw std::invalid_argument{
                 std::format("two fields of the answer have the name {:?}: give one another name with as",
                             sqlite3_column_name(whole.get(), place))};

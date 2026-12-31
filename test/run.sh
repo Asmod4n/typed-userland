@@ -586,6 +586,12 @@ select * from run('/bin/ls')
 select * from run('wc')
 select * from run('ls /not/there')
 select * from run(ps
+select * from run('ps
+select * from run('ls "x')
+select * from run('ls "x"y')
+select * from run('ls ""')
+select * from run('"ls /"')
+select * from run('ls' '/')
 select * from "rm x"
 select id, id from ps
 select nme from ps
@@ -608,6 +614,11 @@ for wrong in "limit 1 union select 1" "order by id;" "where id"; do fault "tuql 
 fault "tuql: nan is no number" "$bin/tuql" select id from ps where id lt nan
 fault "tuql: in needs a blank" "$bin/tuql" select id from ps where user in root,daemon
 raw() { "$bin/show" --raw | sed 's/^55799(\(.*\))$/\1/' | tr '\n' ' '; }
+mkdir "$work/my files"; printf 123 >"$work/my files/it's \"one\".txt"; printf 1 >"$work/my files/--secrets -n"
+is "tuql: a file with a blank in its name" "3 " "$("$bin/tuql" select size from stat "$work/my files/it's \"one\".txt" | "$bin/show" size | cells | tr '\n' ' ')"
+is "tuql: a folder with a blank in its name" '{"n": 2} ' "$(ask "select count(*) as n from run('ls \"$work/my files\"')")"
+is "tuql: quotes in the text of a command" '{"size": 3} ' "$(ask "select size from run('stat \"$work/my files/it''s \"\"one\"\".txt\"')")"
+is "tuql: one argument is one word" '{"size": 1} ' "$(ask select size from stat "$work/my files/--secrets -n")"
 is "tuql: a pipe" "{\"name\": 'five', \"size\": 5} " "$("$bin/ls" "$work/t" | "$bin/tuql" select name, size where type = file and size gt 1 | raw)"
 is "tuql: a pipe and one text" "{\"type\": \"file\", \"n\": 2} " "$("$bin/ls" "$work/t" | "$bin/tuql" "select type, count(*) as n group by type having n > 1" | raw)"
 is "tuql: a pipe with no clause" '{"n": 3} ' "$("$bin/ls" "$work/t" | "$bin/tuql" "select count(*) as n -- all" | raw)"
@@ -616,6 +627,10 @@ is "tuql: a pipe with a from in a bracket" '{"n": 1} ' "$("$bin/ls" "$work/t" | 
 is "tuql: a pipe in a join" "{\"name\": 'five', \"type\": \"file\"} " "$("$bin/ls" "$work/t" | "$bin/tuql" select a.name, b.type from stdin as a join stat "$work/t/five" as b on a.inode = b.inode | raw)"
 is "tuql: a pipe two times" '{"n": 9} ' "$("$bin/ls" "$work/t" | "$bin/tuql" "select count(*) as n from stdin as a, stdin as b" | raw)"
 is "tuql: two of them in a row" '{"name": '"'one'"'} ' "$("$bin/ls" "$work/t" | "$bin/tuql" select name, size where type = file | "$bin/tuql" select name order by size limit 1 | raw)"
+is "tuql: all fields of a pipe with no records" "undefined " "$("$bin/tuql" where size gt 1 order by size </dev/null | raw)"
+is "tuql: a join of two empty tables" "undefined " "$("$bin/tuql" "select * from stdin as a, stdin as b" </dev/null | raw)"
+is "tuql: a table with no records counts as 0" '{"n": 0} ' "$("$bin/tuql" "select count(*) as n" </dev/null | raw)"
+is "tuql: a record with no field" "{} {} " "$(printf '55799({})\n{}\n' | "$bin/tuql" limit 5 | raw)"
 is "tuql: the lines of a text" '{"text": "b"} ' "$(printf 'b\na\n' | "$bin/tuql" select text order by text desc limit 1 | raw)"
 is "tuql: a pipe with no records" "undefined " "$("$bin/ls" "$work/t" | "$bin/where" size gt 100 | "$bin/tuql" select name where size gt 1 | raw)"
 is "tuql: a source of the statement leaves the pipe alone" '{"n": 3} ' "$("$bin/ls" "$work/t" | "$bin/tuql" "select count(*) as n from uname, stdin" | raw)"

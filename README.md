@@ -91,11 +91,13 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
     `ps | tuql select stdin.name, target from stdin join lsof on stdin.id = lsof.process`. A statement that starts with `from`, `where`, `order` or
     `limit` gets a `select *` in front. In a `while read` loop, a `tuql` with no `from` reads the input of the loop, as every filter does.
   - A command with arguments stands as it is where there are no quotes: `tuql select author from git log -n 20`. In one text of SQL it is
-    `run('git log -n 20')`. A name of a file with a blank in it does not go in yet.
+    `run('git log -n 20')`. A name of a file with a blank in it stands in double
+    quotes there: `run('ls "my files"')`. Without quotes around the statement, the ones of the shell are enough: `from ls "my files"`.
   - `join`, `group by`, `with` and the functions of SQLite work: `tuql 'select user, count(*) as n from ps group by user'`. `all` stands for `*`,
     which the shell takes. A path into a record stands in double quotes: `"processes[0].id"`.
   - A field that stands as it is keeps its type. What a function makes is a number, a text or bytes: `max(started)` is a text, and behind
-    `union` that is so for each field. To compare it as a time, write `max(started) collate typed_time > '2026-12-31T06:00:00Z'`. A field with no value
+    `union` that is so for each field. To compare it as a time, write `max(started) collate typed_time > '2026-12-31T06:00:00Z'`. SQLite has no `NaN`, so such
+    a number is not there in the answer. A field with no value
     is not there. `order by` puts such records first.
   - Only what stands in the list of `src/source.cpp` can start: tools that read, with the options that are harmless. No shell reads the command. There is
     no other statement than `select`, no file, and no function that does more than compute. A value goes in with `?`, as in `where`, and it
