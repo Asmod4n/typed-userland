@@ -804,6 +804,39 @@ printf '\331\331\367\332\000\001\206\237\201\001\332\000\001\255\260\201\001' >"
 printf '\331\331\367\332\000\001\207\273\201\001' >"$work/newer"; fault "a record of a version that nobody knows" "$bin/head" <"$work/newer"
 fault "uniq by a field that no record has" "$bin/uniq" typo <"$work/schema"
 
+# A field, a value and a word of the language have places of their own
+mkdir "$work/v"; for n in x or and '?' 'x or 1=1' '(' null 'size gt 0' "a'b" true 5 'run(ps)' '"name"' -- name; do printf 1 >"$work/v/$n"; done
+"$bin/ls" "$work/v" >"$work/values"
+for n in x or and '?' 'x or 1=1' '(' null 'size gt 0' "a'b" true 5 'run(ps)' '"name"' -- name; do
+	is "a value stays a value: $n" "$n|$n|$n|$n|$n|" "$(for how in where 'where size ge 0 and' "tuql select name where"; do "$bin/"$how name eq "$n" <"$work/values" | "$bin/values" name; done | tr '\0' '|'; "$bin/where" 'name = ?' "$n" <"$work/values" | "$bin/values" name | tr '\0' '|'; "$bin/where" name between "$n" and "$n" <"$work/values" | "$bin/values" name | tr '\0' '|')"
+done
+for n in '1=1 or name' .5 current_timestamp size,1 'name or 1=1' 1 true null "name' or 1=1 --" '(name'; do
+	fault "no value in the place of a field: where $n" "$bin/where" "$n" eq x <"$work/values"
+	fault "no value in the place of a field: select $n" "$bin/tuql" select "$n" <"$work/values"
+	fault "no value in the place of a field: order by $n" "$bin/tuql" select name order by "$n" <"$work/values"
+	fault "no value in the place of a number: limit $n" "$bin/tuql" select name limit "x$n" <"$work/values"
+done
+is "is null and is not true" "0 $(ls -A "$work/v" | wc -l)" "$("$bin/where" name is null and size ge 0 <"$work/values" | "$bin/wc" | "$bin/show" records | cells) $("$bin/where" hidden is not true and size ge 0 <"$work/values" | "$bin/wc" | "$bin/show" records | cells)"
+fault "true is no field behind not" "$bin/where" not true eq x <"$work/values"
+for n in eq in is not '='; do is "a value behind a question mark is no comparison: $n" "$n" "$(printf '{"a": "%s", "b": 1}{"a": "z", "b": 1}' "$n" | TYPED_PIPE=edn "$bin/where" 'a = ? and b = ?' "$n" 1 | "$bin/values" a | tr -d '\0')"; done
+is "words of SQL that are names of fields" "1 2 3 4 5" "$(echo '{"offset": 1, "index": 2, "table": 3, "from_": 4, "key": 5}' | TYPED_PIPE=edn "$bin/tuql" select offset, index, table, from_, key where offset ge 1 order by index desc | "$bin/show" | cells)"
+is "limit and offset" "$(ls -A "$work/v" | LC_ALL=C sort | sed -n 3,4p | tr '\n' '|')" "$("$bin/tuql" select name order by name limit 2 offset 2 <"$work/values" | "$bin/values" name | tr '\0' '|')"
+# Every shell takes the quotes away in its own way, and the program gets the same words.
+for shell in dash bash zsh fish; do
+	command -v "$shell" >/dev/null || { echo "left out: $shell is not here"; continue; }
+	is "$shell: a value stays a value, and a name stays a name" "x or 1=1|1|refused" "$($shell -c "
+		'$bin/where' name eq 'x or 1=1' <'$work/values' | '$bin/values' name | tr '\\0' '|'
+		'$bin/where' 'name = ?' \"size gt 0\" <'$work/values' | '$bin/wc' | '$bin/show' records | tail -n 1 | tr -d ' ' | tr '\\n' '|'
+		'$bin/tuql' select '1=1 or name' <'$work/values' >/dev/null 2>&1 || echo refused" 2>/dev/null | tr -d '\n')"
+done
+# The folder has files with the names of fields and of a number
+mkdir "$work/names"; for n in user name size 2 zzz; do echo precious >"$work/names/$n"; done
+in_names() { (cd "$work/names" && env -u TYPED_PIPE "$bin/"$1 <"$work/values" | "$bin/wc" | "$bin/show" records | cells); }
+is "a file with the name of a field is no field" "$(ls -A "$work/v" | wc -l) 1 2 1 $(ls -A "$work/v" | wc -l) $(ls -A "$work/v" | wc -l)" "$(for c in 'sort size' 'uniq user' 'head -n 2' 'uniq user size' 'uniq user name' 'cut name'; do in_names "$c"; done | tr '\n' ' ' | sed 's/ $//')"
+is "uniq writes over no file" precious "$(cat "$work/names/name")"
+is "the files of a text tool stay files" "precious precious precious " "$(cd "$work/names" && for c in 'sort size' 'uniq user' 'tac name'; do echo text | env -u TYPED_PIPE "$bin/"$c; done | tr '\n' ' ')"
+is "a file is not the input, and nobody waits for that" "precious precious precious precious " "$(cd "$work/names" && sleep 3 | (for c in 'sort zzz' 'head name' 'sort size name'; do timeout 1 env -u TYPED_PIPE "$bin/"$c; done | tr '\n' ' '))"
+
 # The Tab key. The first line names the links to the program, and the line of the shell comes behind it.
 tab() { shell=$1; printf '%s\n%s' "ls ps df sort where cut tuql show wc" "$2" | env -u TYPED_PIPE "$bin/$program" complete "$shell" | cut -f1 | tr '\n' ' '; }
 in_the_shell() { tab "$1" "$2" >/dev/null; printf '%s\n%s' "ls sort" "$2" | env -u TYPED_PIPE "$bin/$program" complete "$1" >/dev/null; echo $?; }

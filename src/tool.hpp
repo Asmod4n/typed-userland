@@ -217,16 +217,52 @@ inline bool has_an_option_of_the_original(const arguments &given, std::string_vi
     });
 }
 
-/// Says whether the typed tool could take these arguments: it knows each option, and none is the name of a
-/// file. Only then does it look at the input, because the GNU tool never waits for an input that it does not
-/// read.
-inline bool could_be_for_records(const arguments &given, std::string_view known_option)
+/// What stands in the places of the arguments of a filter that are no option.
+enum class places : std::uint8_t {
+    of_files,
+    /// sort takes one.
+    of_one_field,
+    /// The second file of uniq is the one that it writes.
+    of_fields_or_an_output,
+    /// The GNU cut takes no file without an option.
+    of_fields_only
+};
+
+inline bool names_a_file(std::string_view word)
 {
-    return !has_an_option_of_the_original(given, known_option) &&
-           std::ranges::none_of(given, [](std::string_view argument) {
-               std::error_code ignored;
-               return std::filesystem::exists(argument, ignored);
-           });
+    std::error_code ignored;
+    return !is_a_known_field(word.substr(0, word.find_first_of(".["))) && std::filesystem::exists(word, ignored);
+}
+
+/// Says whether the input decides who works. Only then does anybody look at it, because the GNU tool never waits for
+/// an input that it does not read. What the folder holds by chance never makes a file of the name of a field.
+inline bool could_be_for_records(const arguments &given, std::string_view known_option, places are)
+{
+    constexpr std::string_view option_with_a_number = "-n";
+    if (has_an_option_of_the_original(given, known_option))
+        return false;
+    arguments words;
+    bool is_a_number = false;
+    for (const std::string_view each : given) {
+        if (!is_a_number && !each.starts_with('-'))
+            words.push_back(each);
+        is_a_number = !is_a_number && each == option_with_a_number;
+    }
+    switch (are) {
+    case places::of_files:
+        return words.empty();
+    case places::of_one_field:
+        return words.size() < 2 && std::ranges::none_of(words, names_a_file);
+    case places::of_fields_or_an_output: {
+        // Nobody writes over a file before the input says that it holds a text.
+        std::error_code ignored;
+        return std::ranges::none_of(words, names_a_file) ||
+               (words.size() == 2 && std::filesystem::exists(words.back(), ignored));
+    }
+    case places::of_fields_only:
+        return true;
+    }
+    std::unreachable();
 }
 
 /// Says whether the original takes its input from the pipe with these arguments. With a file, with an option that asks
@@ -265,7 +301,7 @@ inline void refuse_records_for_the_original(const call &from)
             std::format("the input holds records, and {} has these options for a text only", from.name)};
 }
 
-inline bool the_original_works(role part, const call &from, std::string_view known_option)
+inline bool the_original_works(role part, const call &from, std::string_view known_option, places are)
 {
     const arguments &given = from.given;
     const bool is_on = formats_of_the_environment().are_chosen || from.asks_for_records;
@@ -277,7 +313,7 @@ inline bool the_original_works(role part, const call &from, std::string_view kno
     case role::filter:
         if (has_an_option_of_the_original(given, known_option) || (!is_on && input_is_a_terminal()))
             return true;
-        return !is_on && !(could_be_for_records(given, known_option) &&
+        return !is_on && !(could_be_for_records(given, known_option, are) &&
                            says_that_it_is_typed(start_of_the_input(size_of_the_longest_tag, can_become_a_tag)));
     case role::of_its_own:
     case role::display:
@@ -289,11 +325,11 @@ inline bool the_original_works(role part, const call &from, std::string_view kno
 }
 
 template <class Work>
-int run_and_report(role part, const call &from, const Work &work, std::string_view known_option)
+int run_and_report(role part, const call &from, const Work &work, std::string_view known_option, places are)
 {
     try {
         let_the_pipes_wait();
-        if (the_original_works(part, from, known_option)) {
+        if (the_original_works(part, from, known_option, are)) {
             if (part == role::filter && has_an_option_of_the_original(from.given, known_option))
                 refuse_records_for_the_original(from);
             become_the_original(from.name, from.for_the_original);
@@ -330,10 +366,11 @@ int run_and_report(role part, const call &from, const Work &work, std::string_vi
 /// `known_option` is the one option that a filter has. An exception of the report itself, such as a full
 /// memory, ends in the exit code too.
 template <class Work>
-int run(role part, const call &from, const Work &work, std::string_view known_option = {}) noexcept
+int run(role part, const call &from, const Work &work, std::string_view known_option = {},
+        places are = places::of_files) noexcept
 {
     try {
-        return run_and_report(part, from, work, known_option);
+        return run_and_report(part, from, work, known_option, are);
     } catch (...) {
         return exit_code_of_an_error;
     }

@@ -26,6 +26,18 @@ constexpr auto comparisons = std::to_array<comparison_in_a_shell>(
      {"le", "<="}, {"-le", "<="}, {">", ">"},       {"gt", ">"},     {"-gt", ">"}, {">=", ">="},
      {"ge", ">="}, {"-ge", ">="}, {"like", "like"}, {"glob", "glob"}});
 
+/// What gives a statement its structure. Every other word is the name of a field, or a value where one has to stand.
+constexpr auto words_of_the_language = std::to_array<std::string_view>(
+    {"select", "distinct", "as",    "from",  "where", "order", "by",   "asc",  "desc",  "having", "and",
+     "or",     "not",      "is",    "union", "nulls", "first", "last", "case", "when",  "then",   "else",
+     "end",    "join",     "left",  "inner", "cross", "on",    "with", "collate"});
+constexpr auto constants = std::to_array<std::string_view>({"null", "true", "false"});
+
+template <std::size_t N> bool is_one_of(const std::array<std::string_view, N> &all, std::string_view word)
+{
+    return std::ranges::any_of(all, [word](std::string_view each) { return is_the_word(word, each); });
+}
+
 /// The words that end a table, where the last one is not a part of its command.
 constexpr auto words_behind_a_table = std::to_array<std::string_view>(
     {"as", "join", "left", "inner", "cross", "on", "where", "group", "order", "having", "limit"});
@@ -57,6 +69,16 @@ class translator
                 if (std::ranges::any_of(words_behind_a_table,
                                         [word](std::string_view each) { return is_the_word(word, each); }))
                     is_a_condition_ = false;
+                if (is_the_word(word, "limit")) {
+                    add(word);
+                    count(take());
+                    // Everywhere else, offset is the name of a field.
+                    if (!rest_.empty() && is_the_word(rest_.front(), "offset")) {
+                        add(take());
+                        count(take());
+                    }
+                    continue;
+                }
                 if (is_the_word(word, "on") || is_the_word(word, "where") || is_the_word(word, "having")) {
                     is_a_condition_ = true;
                     values_are_fields_ = is_the_word(word, "on");
@@ -116,30 +138,49 @@ class translator
             if (is_the_word(word, "in"))
                 return list();
         }
+        // `is null`, `is not true`
+        const bool can_be_a_constant = is_a_condition_ && is_behind_is_;
+        is_behind_is_ = is_the_word(word, "is") || (is_behind_is_ && is_the_word(word, "not"));
+        if (is_one_of(words_of_the_language, word) || (can_be_a_constant && is_one_of(constants, word)))
+            return add(word);
         name(word);
     }
 
-    /// One name, which can be a path and can have the comma of a list behind it. A blank, a bracket or a
-    /// quote in it is an error, so that a variable of a script brings no SQL in.
+    /// The number behind `limit` and `offset`, and nothing else.
+    void count(std::string_view word)
+    {
+        if (word.empty() || !std::ranges::all_of(word, [](char each) { return std::isdigit(each, std::locale::classic()); }))
+            throw std::invalid_argument{std::format("{:?} is no number of records", word)};
+        add(word);
+    }
+
+    /// One name, which can be a path and can have the comma of a list behind it. It goes to SQLite in double quotes,
+    /// and there it is the name of a field, whatever is in it: no value, no operator and no other SQL. The shell
+    /// takes the quotes of the person away, so they come from here, and every shell gives the same.
     void name(std::string_view word)
     {
-        const auto is_of_a_name = [](char each) {
-            return std::isalnum(each, std::locale::classic()) || each == '_' || each == '.' || each == ',' ||
-                   std::bit_cast<signed char>(each) < 0;
+        const auto cannot_be_in_a_name = [](char each) {
+            return std::string_view{" \t\n\"'()"}.contains(each);
         };
-        if (word.empty() || !std::ranges::all_of(word, is_of_a_name))
-            throw std::invalid_argument{std::format("{:?} is no name. A value stands behind a comparison, "
-                                                    "and all other SQL goes in as one text in quotes",
-                                                    word)};
-        // These fields are words of SQL. In quotes each one is a name, and never a text.
-        constexpr auto fields_with_a_word_of_sql = std::to_array<std::string_view>({"commit", "group", "primary"});
+        const auto is_empty = [](const auto &part) { return part.empty(); };
         const bool has_a_comma = word.ends_with(',');
-        const std::string_view alone = word.substr(0, word.size() - (has_a_comma ? 1U : 0U));
-        if (std::ranges::any_of(fields_with_a_word_of_sql,
-                                [alone](std::string_view each) { return is_the_word(alone, each); }))
-            add(in_quotes(alone, '"') + (has_a_comma ? "," : ""));
-        else
-            add(word);
+        const std::string_view all = word.substr(0, word.size() - (has_a_comma ? 1U : 0U));
+        std::string made;
+        for (const auto &one : all | std::views::split(',')) {
+            if (is_empty(one) || std::ranges::any_of(one | std::views::split('.'), is_empty) ||
+                std::ranges::any_of(one, cannot_be_in_a_name))
+                throw std::invalid_argument{std::format("{:?} is no name. A value stands behind a comparison, "
+                                                        "and all other SQL goes in as one text in quotes",
+                                                        word)};
+            for (const auto &part : one | std::views::split('.'))
+                made += (made.empty() || made.ends_with(',') ? "" : ".") + in_quotes(std::string_view{part}, '"');
+            made += ',';
+        }
+        if (made.empty())
+            throw std::invalid_argument{"an empty text is no name of a field"};
+        if (!has_a_comma)
+            made.pop_back();
+        add(made);
     }
     void value(std::string_view held)
     {
@@ -188,6 +229,7 @@ class translator
 
     std::span<const std::string_view> rest_;
     sql_of_words made_;
+    bool is_behind_is_ = false;
     bool is_a_condition_ = false;
     bool values_are_fields_ = false;
 };

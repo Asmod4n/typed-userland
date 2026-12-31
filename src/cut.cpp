@@ -44,5 +44,5 @@ void keep_the_fields(const arguments &given, record_writer &output)
 
 int typed::tools::cut(const call &from)
 {
-    return run(role::filter, from, keep_the_fields);
+    return run(role::filter, from, keep_the_fields, {}, places::of_fields_only);
 }

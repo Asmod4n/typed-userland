@@ -44,5 +44,5 @@ void sort_the_records(const arguments &given, record_writer &output)
 
 int typed::tools::sort(const call &from)
 {
-    return run(role::filter, from, sort_the_records, "-r");
+    return run(role::filter, from, sort_the_records, "-r", places::of_one_field);
 }

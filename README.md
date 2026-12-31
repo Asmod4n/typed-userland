@@ -126,6 +126,8 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
   - Only what stands in the list of `src/source.cpp` can start: tools that read, with the options that are harmless. No shell reads the command. There is
     no other statement than `select`, no file, and no function that does more than compute. A value goes in with `?`, as in `where`, and it
     is never a command. A text in the place of a number is an error.
+  - In a statement of words, the program puts each name in double quotes and each value behind a `?`, and SQLite reads that. So a value is never a name
+    or SQL, whatever the shell does with quotes, and a number is no field: write `order by size`, not `order by 2`.
   - Behind `limit`, `group by` and `select`, a word is one name, so `"$name"` brings no SQL in. Without the double quotes the shell makes several
     words of it: write them in a script.
   - `tuql` holds all records of its tables in memory, 256 MiB at most together. A join with `=` between two fields of one kind

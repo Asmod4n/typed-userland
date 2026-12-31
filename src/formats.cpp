@@ -197,6 +197,13 @@ const format_of_a_record *format_of(std::span<const char> item)
     return format_before;
 }
 
+bool is_a_known_field(std::string_view name)
+{
+    return std::ranges::any_of(format_of_each_kind(), [name](const format_of_a_record *format) {
+        return format != nullptr && std::ranges::contains(format->names, name);
+    });
+}
+
 bool starts_a_free_record(std::span<const char> item) noexcept
 {
     return std::ranges::starts_with(item, head_of_a_free_record);

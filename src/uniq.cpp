@@ -47,5 +47,5 @@ void drop_the_repeated(const arguments &given, record_writer &output)
 
 int typed::tools::uniq(const call &from)
 {
-    return run(role::filter, from, drop_the_repeated);
+    return run(role::filter, from, drop_the_repeated, {}, places::of_fields_or_an_output);
 }

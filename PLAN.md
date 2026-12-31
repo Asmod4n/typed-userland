@@ -103,7 +103,11 @@ Open:
 
 What the new form itself brings, tried on 2026-12-31, and not built:
 
-- For the owner: a file with the name of a field gives the work to the GNU tool. `ps | uniq user name` writes over the file `name`, where both exist.
+- For the owner: `where "$field" eq x` and `where "size > ?" 5` have one form, so a variable in the first place can hold SQL. `--` between the SQL and
+  its values would separate them.
+- `sort` takes a file for a file, where its name is a field of a foreign record only, such as `ifname` of `ip`. The input cannot decide it, because the
+  GNU tool must not wait. `sort size` waits for the first bytes where a file `size` exists.
+- `from ls "$d"` ends the command at a folder with a name such as `left`. Write `./$d`.
 - For the owner: an absent field fits neither a condition nor its opposite, and nothing says how many records that were.
 - For the owner: a text that starts with `55799(` is taken as records without the switch, also where it is the name of a file in `ls | wc`.
 - For the owner: the switch goes on into the programs that an original starts, such as the hooks of git.

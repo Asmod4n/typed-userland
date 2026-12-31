@@ -35,6 +35,8 @@ template <class Record> [[nodiscard]] const format_of_a_record &format_for() noe
 
 /// The format of a record with a struct, or nothing.
 [[nodiscard]] const format_of_a_record *format_of(std::span<const char> item);
+/// Says whether a record of these tools has a field with this name.
+[[nodiscard]] bool is_a_known_field(std::string_view name);
 /// Says whether the item starts as a record with free fields.
 [[nodiscard]] bool starts_a_free_record(std::span<const char> item) noexcept;
 [[nodiscard]] cbor::decode_result check_a_free_record(std::span<const char> item);
