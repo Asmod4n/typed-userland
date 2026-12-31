@@ -41,6 +41,7 @@ constexpr std::array objects_of_ip{
     word_and_format{"ru", place_of_an_original("ip rule")},
     word_and_format{"rule", place_of_an_original("ip rule")},
     word_and_format{"maddr", place_of_an_original("ip maddress")},
+    word_and_format{"maddress", place_of_an_original("ip maddress")},
     word_and_format{"tunnel", place_of_an_original("ip tunnel")},
     word_and_format{"nexthop", place_of_an_original("ip nexthop")},
 };

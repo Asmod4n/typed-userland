@@ -67,6 +67,20 @@ inline void print_as_edn(std::ostream &destination, std::span<const char> item)
         field);
 }
 
+/// An address and a network stand without the notation around it, `IP'192.0.2.1'`, so that `glob` and
+/// `substr` see it.
+[[nodiscard]] inline std::string text_of_an_item(const any_item &item)
+{
+    const std::string text = edn_of(item);
+    if (!read_as<cbor::ip_network>(item))
+        return text;
+    constexpr char quote = '\'';
+    return std::string(std::from_range, text |
+                                            std::views::drop_while([](char each) { return each != quote; }) |
+                                            std::views::drop(1) |
+                                            std::views::take_while([](char each) { return each != quote; }));
+}
+
 /// A script works with the value, so a text comes as its bytes. A shell ends a value at a zero byte, so a
 /// text with one comes in the diagnostic notation, as every value does that is no plain one.
 [[nodiscard]] inline std::string text_for_a_shell(const any_item &item)
@@ -82,7 +96,7 @@ inline void print_as_edn(std::ostream &destination, std::span<const char> item)
             else if constexpr (std::same_as<T, time_point>)
                 return std::format("{:%FT%TZ}", held);
             else if constexpr (std::same_as<T, any_item>)
-                return edn_of(held);
+                return text_of_an_item(held);
             else if constexpr (std::same_as<T, std::nullptr_t>)
                 return {};
             else

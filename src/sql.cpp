@@ -100,20 +100,6 @@ bool are_of_one_kind(const value &left, const value &right)
            (one == nullptr || other == nullptr || kind_of(*one) == kind_of(*other));
 }
 
-/// An address and a network stand without the notation around it, `IP'192.0.2.1'`, so that `glob` and
-/// `substr` see it.
-std::string text_of_an_item(const any_item &item)
-{
-    const std::string text = edn_of(item);
-    if (!read_as<cbor::ip_network>(item))
-        return text;
-    constexpr char quote = '\'';
-    return std::string(std::from_range, text |
-                                            std::views::drop_while([](char each) { return each != quote; }) |
-                                            std::views::drop(1) |
-                                            std::views::take_while([](char each) { return each != quote; }));
-}
-
 /// A value as SQLite sees it where it is no number.
 std::string text_for_sqlite(const value &held)
 {

@@ -171,8 +171,8 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
   is no path is a key in EDN: `7`, `"h'ff'"`, `'[1, 2]'`.
 - `show [field...]`: a table of these fields. `show`: files as with `ls -l`. `show --all`: every field. `show --raw`: the diagnostic notation of CBOR. Only `show` and `values` make text.
 
-- `values field...`: only the values, each with a zero byte at its end, for every shell and for `xargs -0`. Numbers, times and
-  texts come as they are, and every other value in EDN.
+- `values field...`: only the values, each with a zero byte at its end, for every shell and for `xargs -0`. Numbers, times,
+  addresses and texts come as they are, and every other value in EDN.
 
 ```
 typed-userland ls | values name size | while IFS= read -r -d '' name && IFS= read -r -d '' size; do echo "$size $name"; done

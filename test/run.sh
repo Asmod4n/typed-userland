@@ -366,6 +366,7 @@ is "a loop of bash over two fields" "5" "$(bash -c '"$1/ls" "$2" | "$1/values" n
 is "no name of a file runs" no "$([ -e pwned ] && echo yes || echo no)"
 is "a field that is not there is an empty value" "1||2|x|" "$(printf '{"a": 1} {"a": 2, "b": "x"}' | "$bin/values" a b | tr '\0' '|')"
 is "a list, a time and a zero in a text" "[1, {\"a\": 2}]|2020-05-06T07:08:09.000000000Z|\"\\u0000x\"|" "$(printf '{"l": [1, {"a": 2}], "t": DT%s, "z": "\\u0000x"}' "'2020-05-06T07:08:09Z'" | "$bin/values" l t z | tr '\0' '|')"
+is "values: an address as a program takes it" "192.0.2.1|192.0.2.0/24|2001:db8::1|" "$(printf '{"a": IP%s, "n": IP%s, "s": IP%s}' "'192.0.2.1'" "'192.0.2.0/24'" "'2001:db8::1'" | "$bin/values" a n s | tr '\0' '|')"
 is "a time with tag 1 has an order" 2 "$(printf '{"n": 1, "t": DT%s} {"n": 2, "t": DT%s} {"n": 3, "t": 1(9223372036854775807)}' "'2020-05-06T07:08:09Z'" "'2022-05-06T07:08:09Z'" | "$bin/where" t gt 2021-01-01T00:00:00Z | "$bin/values" n | tr -d '\0')"
 fault "values: a field that no record has" "$bin/values" sise <"$work/seq"
 is "values on a terminal cannot steer it" 0 "$(on_a_terminal "$bin/ls $work/d | $bin/values name" | LC_ALL=C tr -d '\n\040-\176' | wc -c)"
