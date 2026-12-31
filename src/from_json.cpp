@@ -222,7 +222,7 @@ void pass_on(const tool_with_json &tool, const arguments &given, record_writer &
     running_original original{tool.name, asked};
     item_reader input{original.output()};
     while (const std::optional<std::span<const char>> item = input.next()) {
-        const std::optional<record> fields = read_as<record>(*item);
+        const std::optional<record> fields = fields_in(*item);
         if (!fields)
             throw std::runtime_error{std::format("{} gave an item that is no record", tool.name)};
         if (journal) {

@@ -972,7 +972,7 @@ class source
         std::vector<std::optional<std::size_t>> hashes;
         hashes.reserve(items_.size());
         for (const std::vector<char> &item : items_) {
-            const std::optional<record> fields = read_as<record>(without_the_format(item));
+            const std::optional<record> fields = fields_in(item);
             const std::optional<value> held = from.value_in(item, held_in(fields));
             hashes.push_back(held.transform([&from](const value &one) { return from.hash_of(one); }));
         }
@@ -1010,7 +1010,7 @@ class source
     }
     void learn_the_fields_of(std::span<const char> item)
     {
-        const std::optional<record> fields = read_as<record>(without_the_format(item));
+        const std::optional<record> fields = fields_in(item);
         if (!fields)
             throw std::runtime_error{std::format("{} gave an item that is no record", command_)};
         for (const auto &[key, held] : *fields) {
@@ -1075,7 +1075,7 @@ struct place_in_a_source {
     {
         row = wanted;
         if (row < from->items().size())
-            fields = read_as<record>(without_the_format(from->items().at(row)));
+            fields = fields_in(from->items().at(row));
     }
 };
 

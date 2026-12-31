@@ -112,12 +112,11 @@ inline void print_the_table(std::ostream &destination, const std::vector<line> &
 /// The fields of a map. Every other item is one field whose key is `$`, the root in a path.
 [[nodiscard]] inline record fields_of(std::span<const char> whole)
 {
-    const std::span<const char> item = without_the_format(whole);
     static constexpr std::string_view root = "\x61$";
-    if (std::optional<record> fields = read_as<record>(item))
+    if (std::optional<record> fields = fields_in(whole))
         return std::move(*fields);
     record alone;
-    alone.try_emplace(item_in(root), item_in(item));
+    alone.try_emplace(item_in(root), item_in(without_the_format(whole)));
     return alone;
 }
 

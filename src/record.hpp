@@ -128,6 +128,12 @@ class record
     std::vector<value_type> fields_;
 };
 
+/// The one place that takes a record apart: its fields, or nothing where the item is no record.
+[[nodiscard]] inline std::optional<record> fields_in(std::span<const char> item)
+{
+    return read_as<record>(without_the_format(item));
+}
+
 /// The one item that a text of the diagnostic notation (EDN) names, or nothing where it is no such text.
 [[nodiscard]] inline std::optional<std::vector<char>> item_from_edn(std::string_view text)
 {
@@ -180,7 +186,7 @@ class field_name
     {
         any_item found;
         if (path_.empty()) {
-            const std::optional<record> fields = read_as<record>(without_the_format(item));
+            const std::optional<record> fields = fields_in(item);
             found = fields.value_or(record{}).find(key()).value_or(any_item{});
         } else {
             const cbor::decode_result read = cbor::structs::at_path(item, found, std::string_view{path_});
