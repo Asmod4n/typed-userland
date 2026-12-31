@@ -78,7 +78,8 @@ field of each record.
    `cbor::schema::at_path`. A tool looks the name up once and calls the function for each record. In the trial that takes 4 ns for each field.
 3. 22 of the 26 structs are types of schema now. `process.arguments` and `variable.value` hold `undefined` for a secret, `socket.local` and
    `socket.remote` are `cbor::ip_address`, and `digest.digest` is any item. Schema takes none of the three. An address can be a variant of
-   4 bytes behind tag 52 and 16 bytes behind tag 54. For a secret, the choices are `TAG(null)`, or support of `undefined` in lightning-cbor.
+   4 bytes behind tag 52 and 16 bytes behind tag 54. Schema will not get `undefined`: a secret is a tag around a `std::optional`, and
+   a hidden one is `TAG(null)`. All decided by the owner. This item is built, on structs still.
    `thread` and `owner_of_a_socket` need a tag of their own.
 4. The answer of `tuql`, `cut` and the like has fields that are known at the call only. By the owner: which fields go out is a tag too. The stream
    starts with one item behind a tag that names the fields and their types, and each row is its values only.
@@ -114,3 +115,11 @@ Order, with the tests green after each step:
 5. The wrappers for foreign input, and the list of the secrets.
 6. `tuql` with one block of bytes.
 7. No structs.
+
+## Idea, not decided: a descriptor of the shell for typed programs
+
+The start file of a shell, a unit file (`Environment=`) or a script opens a file descriptor and names it in a variable, with its type, in EDN. Every program
+below inherits both, and the descriptor closes when the shell ends. A program looks whether the descriptor is open and takes reads and writes.
+
+It tells a program that the shell is typed. It does not tell it who reads its pipe: in `ls | grep`, `ls` and `grep` inherit the same variable.
+One descriptor is also shared by all pipes of the shell, so the records themselves cannot go through it. Open: what it carries.

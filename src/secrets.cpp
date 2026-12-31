@@ -256,7 +256,7 @@ guarded_text guarded(const parts &all, bool shows_secrets)
         }
         secret &hidden = made.template emplace<secret>();
         if (shows_secrets)
-            hidden.content.template emplace<owned_bytes>(std::from_range, held);
+            hidden.content.emplace(std::from_range, held);
     };
     parts visible;
     std::ranges::copy_if(all, std::back_inserter(visible),

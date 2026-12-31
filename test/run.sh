@@ -335,21 +335,21 @@ ps_of() { # runs a program with this name and these arguments, and gives its arg
 	kill -KILL $asked "$(cat "$work/child")"; wait $asked 2>/dev/null
 }
 show_secrets=
-is "curl: a key and the next word" "'-u', $tag(undefined), '-m', '5'" "$(ps_of curl -u bob:hunter2 -m 5)"
-is "curl: attached, and behind other letters" "['-u', $tag(undefined)], '-sSu', $tag(undefined), '-oupload'" "$(ps_of curl -ubob:hunter2 -sSu bob:hunter2 -oupload)"
-is "curl: the long form and a short form of it" "['--user=', $tag(undefined)], '--proxy-us', $tag(undefined)" "$(ps_of curl --user=bob:hunter2 --proxy-us bob:hunter2)"
-is "mysql: -p takes only what is attached" "['-p', $tag(undefined)], '-p', 'shop'" "$(ps_of mysql -phunter2 -p shop)"
-is "a program that is not in the list" "'--api-token', $tag(undefined), ['--db.password=', $tag(undefined)], '--password-file', '/etc/word', '--port', '80'" "$(ps_of unknown --api-token hunter2 --db.password=hunter2 --password-file /etc/word --port 80)"
-is "a program that another one starts" "'mysql', ['-p', $tag(undefined)]" "$(ps_of sudo mysql -phunter2)"
-is "a command in one text" "'-c', $tag(undefined)" "$(ps_of shell -c 'exec mysql -phunter2 shop')"
-is "a variable before a program" "['PGPASSWORD=', $tag(undefined)], 'psql'" "$(ps_of env PGPASSWORD=hunter2 psql)"
+is "curl: a key and the next word" "'-u', $tag(null), '-m', '5'" "$(ps_of curl -u bob:hunter2 -m 5)"
+is "curl: attached, and behind other letters" "['-u', $tag(null)], '-sSu', $tag(null), '-oupload'" "$(ps_of curl -ubob:hunter2 -sSu bob:hunter2 -oupload)"
+is "curl: the long form and a short form of it" "['--user=', $tag(null)], '--proxy-us', $tag(null)" "$(ps_of curl --user=bob:hunter2 --proxy-us bob:hunter2)"
+is "mysql: -p takes only what is attached" "['-p', $tag(null)], '-p', 'shop'" "$(ps_of mysql -phunter2 -p shop)"
+is "a program that is not in the list" "'--api-token', $tag(null), ['--db.password=', $tag(null)], '--password-file', '/etc/word', '--port', '80'" "$(ps_of unknown --api-token hunter2 --db.password=hunter2 --password-file /etc/word --port 80)"
+is "a program that another one starts" "'mysql', ['-p', $tag(null)]" "$(ps_of sudo mysql -phunter2)"
+is "a command in one text" "'-c', $tag(null)" "$(ps_of shell -c 'exec mysql -phunter2 shop')"
+is "a variable before a program" "['PGPASSWORD=', $tag(null)], 'psql'" "$(ps_of env PGPASSWORD=hunter2 psql)"
 is "a URL is shown as it is" "'clone', 'https://bob:word@example.com/?token=1', '--url=https://bob:#1@h'" "$(ps_of git clone 'https://bob:word@example.com/?token=1' '--url=https://bob:#1@h')"
 show_secrets=--secrets
 is "ps --secrets" "'-u', $tag(h'626f623a68756e74657232')" "$(ps_of curl -u bob:hunter2)"
 value_of() { "$bin/env" $show_secrets | "$bin/where" name eq "$1" | "$bin/show" value | cells; }
 show_secrets=
 export MYSQL_PWD=hunter2 SOME_API_KEY=hunter2 DATABASE_URL=postgres://bob:word@db/shop EDITOR=vi
-is "env: the list, the name, and a URL as it is" "$tag(undefined) $tag(undefined) postgres://bob:word@db/shop vi" "$(value_of MYSQL_PWD) $(value_of SOME_API_KEY) $(value_of DATABASE_URL) $(value_of EDITOR)"
+is "env: the list, the name, and a URL as it is" "$tag(null) $tag(null) postgres://bob:word@db/shop vi" "$(value_of MYSQL_PWD) $(value_of SOME_API_KEY) $(value_of DATABASE_URL) $(value_of EDITOR)"
 is "env: the folder is no password" "$(pwd)" "$(value_of PWD)"
 is "env: no byte of a secret comes out" 0 "$("$bin/env" | grep -c hunter2)"
 is "env > file: no byte of a secret comes out" 0 "$("$bin/env" >"$work/env.edn"; "$bin/printenv" >>"$work/env.edn"; grep -c hunter2 "$work/env.edn")"

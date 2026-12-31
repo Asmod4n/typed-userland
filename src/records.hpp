@@ -16,11 +16,21 @@ namespace typed
 inline constexpr std::uint64_t tag_of_a_secret = 1397048146;
 
 using owned_bytes = std::vector<std::byte>;
-/// `TAG(undefined)`, and the value only where the user asked for it.
-using secret = cbor::tagged_item<std::variant<cbor::undefined_t, owned_bytes>, tag_of_a_secret>;
+/// `TAG(null)`, and the value only where the user asked for it.
+using secret = cbor::tagged_item<std::optional<owned_bytes>, tag_of_a_secret>;
 using piece = std::variant<owned_bytes, secret>;
-/// An argument with a secret in it is the array of its pieces: ['--password=', TAG(undefined)].
+/// An argument with a secret in it is the array of its pieces: ['--password=', TAG(null)].
 using guarded_text = std::variant<owned_bytes, secret, std::vector<piece>>;
+
+/// An address of IPv4 or of IPv6 as RFC 9164 has it, section 3.1.1. It is what `cbor::ip_address` is on the
+/// wire, in a form that `cbor::schema` takes.
+inline constexpr std::uint64_t tag_of_version_4 = 52;
+inline constexpr std::uint64_t tag_of_version_6 = 54;
+inline constexpr std::size_t size_of_version_4 = 4;
+inline constexpr std::size_t size_of_version_6 = 16;
+using address_of_version_4 = cbor::tagged_item<std::array<std::byte, size_of_version_4>, tag_of_version_4>;
+using address_of_version_6 = cbor::tagged_item<std::array<std::byte, size_of_version_6>, tag_of_version_6>;
+using ip_address = std::variant<address_of_version_4, address_of_version_6>;
 
 /// A text that nobody has checked for UTF-8 comes as its bytes where it is not.
 using text_or_bytes = std::variant<std::string_view, bytes>;
@@ -235,7 +245,7 @@ struct load {
 struct digest {
     bytes path;
     std::string_view algorithm;
-    any_item digest;
+    bytes digest;
 };
 
 /// git log
@@ -271,9 +281,9 @@ struct owner_of_a_socket {
 struct socket {
     std::string_view protocol;
     std::string_view state;
-    cbor::ip_address local;
+    ip_address local;
     std::uint16_t local_port;
-    cbor::ip_address remote;
+    ip_address remote;
     std::uint16_t remote_port;
     std::uint64_t receive_queue;
     std::uint64_t send_queue;
@@ -370,17 +380,17 @@ CBOR_DEFINE_TYPE(typed::records::error, 100101);
 CBOR_DEFINE_TYPE(typed::records::file, 100201);
 CBOR_DEFINE_TYPE(typed::records::usage, 100301);
 CBOR_DEFINE_TYPE(typed::records::mount, 100401);
-CBOR_DEFINE_TYPE(typed::records::process, 100501);
+CBOR_DEFINE_TYPE(typed::records::process, 100502);
 CBOR_DEFINE_TYPE(typed::records::membership, 100601);
 CBOR_DEFINE_TYPE(typed::records::login, 100701);
 CBOR_DEFINE_TYPE(typed::records::system, 100801);
-CBOR_DEFINE_TYPE(typed::records::variable, 100901);
+CBOR_DEFINE_TYPE(typed::records::variable, 100902);
 CBOR_DEFINE_TYPE(typed::records::count_of_records, 101001);
 CBOR_DEFINE_TYPE(typed::records::count_of_a_file, 101101);
 CBOR_DEFINE_TYPE(typed::records::time, 101201);
 CBOR_DEFINE_TYPE(typed::records::memory, 101301);
 CBOR_DEFINE_TYPE(typed::records::load, 101401);
-CBOR_DEFINE_TYPE(typed::records::digest, 101501);
+CBOR_DEFINE_TYPE(typed::records::digest, 101502);
 CBOR_DEFINE_TYPE(typed::records::commit, 101601);
 CBOR_DEFINE_TYPE(typed::records::change, 101701);
 CBOR_DEFINE_TYPE(typed::records::socket, 101801);

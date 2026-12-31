@@ -78,7 +78,6 @@ template <class Unit> class pattern_of_sql
 /// `::ffff:192.0.2.1` for `192.0.2.1` (RFC 4291, section 2.5.5.2), so a network of version 4 has it too.
 [[nodiscard]] constexpr bool has(const cbor::ip_network &network, const cbor::ip_address &one)
 {
-    constexpr std::size_t size_of_version_4 = 4;
     static constexpr cbor::ip_network stand_for_version_4 = [] {
         cbor::ip_network made;
         const cbor::decode_result read = cbor::from_chars("::ffff:0:0/96", made);

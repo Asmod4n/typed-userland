@@ -70,8 +70,8 @@ read them always.
 ## Secrets
 
 `ps`, `env` and `printenv` do not give out a password by accident. The key says that its value is a secret, and the whole
-value goes behind the tag 1397048146 as `undefined`. With the option `--secrets`, the value stands in the tag. An
-argument with a secret in it is the array of its pieces: `['--password=', 1397048146(undefined)]`.
+value goes behind the tag 1397048146 as `null`. With the option `--secrets`, the value stands in the tag. An
+argument with a secret in it is the array of its pieces: `['--password=', 1397048146(null)]`.
 
 - `data/secrets.edn` says which key of which program has a secret. The build makes `secrets.cbor` of it, and `SECRETS_FILE`
   names the place where the tools look for it. With no list there is no output.

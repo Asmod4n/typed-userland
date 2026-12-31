@@ -48,8 +48,6 @@ template <class T> struct word_for_a_type {
             return "text";
         else if constexpr (std::same_as<T, bytes> || std::same_as<T, std::vector<std::byte>>)
             return "bytes";
-        else if constexpr (std::same_as<T, cbor::undefined_t>)
-            return "undefined";
         else
             return "{" + fields_of_the_type<T>() + "}";
     }

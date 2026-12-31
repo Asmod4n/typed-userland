@@ -18,11 +18,12 @@ void compute(std::string_view tool, const arguments &given, record_writer &outpu
     for (std::string line; std::getline(original.output(), line, '\0');) {
         const std::string_view digits = std::string_view{line}.substr(0, line.find(' '));
         const std::optional<std::vector<char>> digest = item_from_edn(std::format("h'{}'", digits));
-        if (!digest || line.size() < digits.size() + before_the_name)
+        const std::optional<bytes> held = digest ? read_as<bytes>(*digest) : std::nullopt;
+        if (!held || line.size() < digits.size() + before_the_name)
             throw std::runtime_error{std::format("{} gave a line that is no digest", tool)};
         output.write_record(records::digest{.path = bytes_of(line).subspan(digits.size() + before_the_name),
                                             .algorithm = tool.substr(0, tool.rfind("sum")),
-                                            .digest = item_in(*digest)});
+                                            .digest = *held});
     }
     original.finish();
 }

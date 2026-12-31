@@ -126,7 +126,8 @@ std::string text_for_sqlite(const value &held)
         held);
 }
 
-/// What a secret holds, where it shows it. A hidden one and `undefined` say no value, and that is NULL.
+/// What a secret holds, where it shows it. A hidden one, which is `TAG(null)`, and `undefined` say no value, and that
+/// is NULL.
 std::optional<value> without_the_secret(const std::optional<value> &held)
 {
     using any_secret = cbor::tagged_item<any_item, tag_of_a_secret>;
@@ -135,7 +136,7 @@ std::optional<value> without_the_secret(const std::optional<value> &held)
         return held;
     const std::optional<any_secret> one = read_as<any_secret>(*item);
     const any_item shown = one ? one->content : *item;
-    return read_as<cbor::undefined_t>(shown) ? std::nullopt : std::optional{value_of(shown)};
+    return read_as<cbor::undefined_t>(shown) || read_as<std::nullptr_t>(shown) ? std::nullopt : std::optional{value_of(shown)};
 }
 
 /// The values that the condition writes in the diagnostic notation, such as `IP'192.0.2.5'`. SQLite sees a

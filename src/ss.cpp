@@ -40,36 +40,34 @@ std::string_view word_for_the_state(std::string_view protocol, std::string_view 
 
 /// The kernel writes each group of 32 bits as a number of this machine, so the bytes of the number are the
 /// bytes of the address.
-template <std::size_t Size> cbor::ip_address address_from(std::string_view digits)
+template <class Address> ip_address address_from(std::string_view digits)
 {
     constexpr std::size_t digits_of_a_group = 8;
-    std::array<std::byte, Size> made{};
-    if (digits.size() != 2 * made.size())
+    Address made{};
+    if (digits.size() != 2 * made.content.size())
         throw std::runtime_error{std::format("{:?} in /proc/net is no address", digits)};
-    auto to = made.begin();
+    auto to = made.content.begin();
     for (const auto part : digits | std::views::chunk(digits_of_a_group))
         to = std::ranges::copy(std::bit_cast<std::array<std::byte, 4>>(
                                    number_of_base<std::uint32_t>(std::string_view{part}, hexadecimal)),
                                to)
                  .out;
-    return cbor::ip_address{made};
+    return made;
 }
 
 struct end_of_a_connection {
-    cbor::ip_address where;
+    ip_address where;
     std::uint16_t port{};
 };
 
 end_of_a_connection end_from(std::string_view word)
 {
-    constexpr std::size_t size_of_version_4 = 4;
-    constexpr std::size_t size_of_version_6 = 16;
     const std::size_t colon = word.find(':');
     if (colon == std::string_view::npos)
         throw std::runtime_error{std::format("{:?} in /proc/net is no address", word)};
     const std::string_view digits = word.substr(0, colon);
-    return {.where = digits.size() == 2 * size_of_version_4 ? address_from<size_of_version_4>(digits)
-                                                            : address_from<size_of_version_6>(digits),
+    return {.where = digits.size() == 2 * size_of_version_4 ? address_from<address_of_version_4>(digits)
+                                                            : address_from<address_of_version_6>(digits),
             .port = number_of_base<std::uint16_t>(word.substr(colon + 1), hexadecimal)};
 }
 

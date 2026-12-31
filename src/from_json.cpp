@@ -192,7 +192,7 @@ class journal_line
         const std::vector<parts> found = secrets_.arguments(as_a_shell_runs_it);
         const bool has_a_secret = !text || std::ranges::any_of(found.back(), &part::is_secret);
         if (has_a_secret && !shows_secrets_)
-            held = made_from(secret{cbor::undefined_t{}});
+            held = made_from(secret{});
     }
 
     template <class T> any_item made_from(const T &made)
