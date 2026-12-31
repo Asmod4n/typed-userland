@@ -33,7 +33,8 @@ The owner decided on 2026-12-31: `grep` is not touched, also not with the switch
 addresses, a range of the clock and a day of the calendar.
 
 The language of `where` is SQL, and SQLite reads it (decided by the owner on 2026-12-31): `where "size > 1000000 and name like '%.log'"`.
-No grammar of our own is built. Nothing is stored in SQLite, and the kinds of CBOR decide a comparison, because SQLite has only five.
+No grammar of our own is built. A value can stand in EDN everywhere (asked for by the owner on 2026-12-31): `where` steps
+over the SQL, the library reads the value, and SQLite gets a parameter in its place. Nothing is stored in SQLite, and the kinds of CBOR decide a comparison, because SQLite has only five.
 
 ## Open
 

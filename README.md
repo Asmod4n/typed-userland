@@ -117,7 +117,10 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
   - A name is a field. A path and a word of SQL need double quotes: `"user.name" = 'ann'`, `"group" = 1`. A text needs single ones.
   - The kind that the field has in CBOR decides: `size > 'big'` is an error, and a time compares as a time. `like` is the one below.
     That holds where the field stands directly beside the comparison, and not for `(select size) > 'big'` or `collate`.
-  - Bytes compare as `hex(digest) = 'FF01'`. A secret that is not shown is NULL. An address of version 6 that stands for one of version 4
+  - A value can stand in EDN, which names its kind: `ip = IP'192.0.2.5'`, `digest = h'ff01'`, `tags = [1, 2]`,
+    `t > DT'2026-12-17T05:00:00Z'`. Another kind than the one of the field is an error. It belongs beside a field: a function of SQLite
+    such as `date()` does not know it.
+  - A secret that is not shown is NULL. An address of version 6 that stands for one of version 4
     fits `like '192.0.2.0/24'`, and it is not equal to the one of version 4.
   - Times are in UTC. `time()`, `date()` and every other function of SQLite work, and what they give is a value of SQLite: it has
     numbers and texts only, and there `size * 2 > 'big'` is false and no error. So is `size = name`, two fields of different kinds.

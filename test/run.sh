@@ -199,6 +199,31 @@ sql_is "300 " "((size > 9)) and (name > 'A')"
 for wrong in "1) union all select (1" "1)) union all select ((1" "1))) union all select (((1" "1), (2" "name = x'66697665'" "ip = '192.0.2.0/24'"; do sql_fault "$wrong"; done
 { echo '{"n": "mmmm", "g": 0}'; yes '{"n": "zz", "g": 0}' | head -n 9000; for n in aaaa bbbb cccc mmmm yyyy; do echo "{\"n\": \"$n\", \"g\": 1}"; done; } >"$work/late"
 is "sql: a list that is first needed late" 5 "$("$bin/where" "g = 1 and n in ('aaaa', 'bbbb', 'cccc', 'mmmm', 'yyyy')" <"$work/late" | "$bin/wc" | "$bin/show" records | cells)"
+cat >"$work/values.edn" <<'EDN'
+{"n": 1, "ip": IP'192.0.2.5', "d": h'ff01', "l": [1, [2, "]"]], "t": DT'2026-12-17T05:00:00Z', "m": {"b": 2, "a": 1}, "s": "it's", "w": "192.0.2.5", "z": h'', "o": "ann"}
+{"n": 2, "ip": IP'2001:db8::1', "d": h'00', "l": [], "t": 0("2026-12-18T05:00:00+01:00"), "m": {}, "s": "h'ff01'", "w": "x", "z": h'41', "o": h'616e6e'}
+EDN
+edn() { "$bin/where" "$1" <"$work/values.edn" | "$bin/show" n | cells | tr '\n' ' '; }
+while IFS='|' read -r expected condition; do is "sql with EDN: $condition" "$expected" "$(edn "$condition")"; done <<'END'
+1 |ip = IP'192.0.2.5'
+1 2 |ip in (IP'192.0.2.5', IP'2001:db8::1',IP'192.0.2.7')
+1 |ip like IP'192.0.2.0/24'
+1 |d = h'ff01'and n=1
+2 |h'00' = d
+1 |l = [1, [2, "]"]]
+2 |l in ([], [3], [4, 5])
+1 |m = {"b": 2, "a": 1}
+1 |t between DT'2026-12-17T00:00:00Z' and DT'2026-12-17T23:59:59Z'
+2 |t = 0("2026-12-18T04:00:00Z")
+1 |s = 'it''s'
+2 |s = 'h''ff01''' /* h'zz [ */ -- [ {
+1 |z = h''
+1 2 |o = h'616e6e'
+1 2 |s like'%'
+END
+for wrong in "n = h'35'" "w = IP'192.0.2.5'" "s = [1]" "ip = h'ff'" "l = [1" "d = x'ff01'" "d = foo'ff01'" "n = ?" "n = :a" "n = h'" "s = 'open" "n like [1]"; do
+	fault "sql with EDN: $wrong" "$bin/where" "$wrong" <"$work/values.edn"
+done
 printf '{"a": 1, "A": 2}\n' >"$work/spelling"
 fault "sql: two spellings that are both fields" "$bin/where" "a = 1 and A = 1" <"$work/spelling"
 is "sql: two spellings, and one is a text" 1 "$(printf '{"a": "A"}' | "$bin/where" "a = 'A'" | "$bin/wc" | "$bin/show" records | cells)"

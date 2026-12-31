@@ -17,6 +17,7 @@
 #include <locale>
 #include <map>
 #include <memory>
+#include <random>
 
 namespace typed
 {
@@ -68,6 +69,82 @@ family family_of(const value &held)
         held);
 }
 
+/// An address and a network stand without the notation around it, `IP'192.0.2.1'`, so that `glob` and
+/// `substr` see it.
+std::string text_of_an_item(const any_item &item)
+{
+    const std::string text = edn_of(item);
+    if (!read_as<cbor::ip_network>(item))
+        return text;
+    constexpr char quote = '\'';
+    return std::string(std::from_range, text |
+                                            std::views::drop_while([](char each) { return each != quote; }) |
+                                            std::views::drop(1) |
+                                            std::views::take_while([](char each) { return each != quote; }));
+}
+
+/// The values that the condition writes in the diagnostic notation, such as `IP'192.0.2.5'`. SQLite sees a
+/// word for each, and gives it back to a comparison, which finds the value here. No input can hold such a
+/// word, because it has a number by chance in it.
+class constants_in_edn
+{
+  public:
+    /// The word for the value.
+    const std::string &add(std::vector<char> item)
+    {
+        constant &made = constants_.emplace_back();
+        fill(made.item, std::move(item));
+        made.held = value_of(*made.item);
+        made.word = std::format("EDN {:08x}{:08x} {}", chance_(), chance_(), constants_.size());
+        if (const auto *const text = std::get_if<std::string_view>(&made.held))
+            made.characters = *text;
+        else if (const auto *const some = std::get_if<bytes>(&made.held))
+            made.characters.assign_range(
+                *some | std::views::transform([](std::byte each) { return std::to_integer<char>(each); }));
+        else if (read_as<cbor::ip_network>(*made.item))
+            made.characters = text_of_an_item(*made.item);
+        return made.word;
+    }
+    [[nodiscard]] auto words() const { return constants_ | std::views::transform(&constant::word); }
+
+    /// The value for a field of this kind, or nothing where the text is no such word.
+    [[nodiscard]] std::optional<value> value_for(const value &field, std::string_view text) const
+    {
+        const auto found = std::ranges::find(constants_, text, &constant::word);
+        if (found == constants_.end())
+            return std::nullopt;
+        if (family_of(field) != family_of(found->held))
+            throw std::invalid_argument{
+                std::format("{} is no value of the type of the field", edn_of(*found->item))};
+        // A name is a text in one record and a byte string in the next one.
+        if (std::holds_alternative<std::string_view>(field))
+            return std::string_view{found->characters};
+        if (std::holds_alternative<bytes>(field))
+            return std::as_bytes(std::span{found->characters});
+        return found->held;
+    }
+    /// The characters of a text, of bytes and of a network, and every other text as it is.
+    [[nodiscard]] std::string_view characters_of_the_pattern(std::string_view text) const
+    {
+        const auto found = std::ranges::find(constants_, text, &constant::word);
+        if (found == constants_.end())
+            return text;
+        if (found->characters.empty() && family_of(found->held) != family::text)
+            throw std::invalid_argument{std::format("{} is no pattern for like", edn_of(*found->item))};
+        return found->characters;
+    }
+
+  private:
+    struct constant {
+        std::string word;
+        owned_item item;
+        value held;
+        std::string characters;
+    };
+    std::deque<constant> constants_;
+    std::random_device chance_;
+};
+
 /// Every kind has an order here, because SQLite asks for nothing else. The kinds with no order of their own
 /// have the one of their bytes (RFC 8949, section 4.2.1). For the addresses of one version it is the order of
 /// the numbers.
@@ -80,19 +157,6 @@ std::strong_ordering order_in_sql(const value &left, const value &right)
     if (one == nullptr || other == nullptr)
         return order_of(left, right);
     return std::string_view{std::span<const char>{*one}} <=> std::string_view{std::span<const char>{*other}};
-}
-
-/// An address stands without the notation around it, `IP'192.0.2.1'`, so that `glob` and `substr` see it.
-std::string text_of_an_item(const any_item &item)
-{
-    const std::string text = edn_of(item);
-    if (!read_as<cbor::ip_address>(item))
-        return text;
-    constexpr char quote = '\'';
-    return std::string(std::from_range, text |
-                                            std::views::drop_while([](char each) { return each != quote; }) |
-                                            std::views::drop(1) |
-                                            std::views::take_while([](char each) { return each != quote; }));
 }
 
 /// One field that the condition names.
@@ -126,12 +190,16 @@ class column
     void take_the_next_record() noexcept { is_read_ = false; }
 
     /// Both are texts of this column or of the condition. The kind of the field says what they mean.
-    std::strong_ordering order(std::span<const char> item, std::string_view left, std::string_view right)
+    std::strong_ordering order(std::span<const char> item, const constants_in_edn &named,
+                               std::string_view left, std::string_view right)
     {
         // SQLite sorts a list when it needs it first, and that can be before it asks for the field.
         if (!value_in(item)) {
             // This record has no such field, so these are constants of a list, which SQLite sorts once.
             was_sorted_as_text_ = true;
+            const value any_text = std::string_view{};
+            left = std::get<std::string_view>(named.value_for(any_text, left).value_or(left));
+            right = std::get<std::string_view>(named.value_for(any_text, right).value_or(right));
             return left <=> right;
         }
         const value &field = held_in(value_);
@@ -141,7 +209,11 @@ class column
                                                     name_)};
         if (constants_.size() > greatest_count_of_constants)
             constants_.clear();
-        return order_in_sql(meaning_of(left, field), meaning_of(right, field));
+        const auto meaning = [&](std::string_view text) {
+            const std::optional<value> one = named.value_for(field, text);
+            return one ? *one : meaning_of(text, field);
+        };
+        return order_in_sql(meaning(left), meaning(right));
     }
 
   private:
@@ -257,6 +329,7 @@ class stream_table
         column &made = columns_.emplace_back(std::move(name), columns_.size() + 1);
         return made;
     }
+    [[nodiscard]] constants_in_edn &constants() noexcept { return constants_; }
     [[nodiscard]] std::deque<column> &columns() noexcept { return columns_; }
 
     /// SQLite takes `Size` and `size` as one name, and a record can have both. So a name that stands in the
@@ -355,6 +428,7 @@ class stream_table
     bool had_a_record_ = false;
     std::deque<column> columns_;
     std::deque<column> other_spellings_;
+    constants_in_edn constants_;
     std::list<pattern_with_its_text> patterns_;
     std::exception_ptr fault_;
 };
@@ -403,7 +477,8 @@ int compare(void *which, int size_of_left, const void *left, int size_of_right, 
     table().guard([&] {
         const auto is_it = [which](const column &each) { return &each == which; };
         order = std::ranges::find_if(table().columns(), is_it)
-                    ->order(table().record(), text_at(left, size_of_left), text_at(right, size_of_right));
+                    ->order(table().record(), table().constants(), text_at(left, size_of_left),
+                            text_at(right, size_of_right));
     });
     if (order == std::strong_ordering::equal)
         return 0;
@@ -420,7 +495,8 @@ void like(sqlite3_context *destination, int count, sqlite3_value **given) noexce
             throw std::invalid_argument{"like has no escape: \\ takes the next character as it is"};
         if (std::ranges::contains(both, SQLITE_NULL, sqlite3_value_type))
             return;
-        const like_pattern &pattern = table().pattern(text_of(both.front()));
+        const like_pattern &pattern =
+            table().pattern(table().constants().characters_of_the_pattern(text_of(both.front())));
         const auto from = std::ranges::find(table().columns(),
                                             std::size_t{sqlite3_value_subtype(both.back())}, &column::number);
         // The number of the column goes through a cast too, and what a cast has made of a number is a text.
@@ -575,6 +651,78 @@ statement prepared(const database &open, const std::string &text)
     }
 }
 
+/// The starts of the text that end with a bracket or a quote, the shortest one first.
+auto starts_that_can_be_a_value(std::string_view text)
+{
+    return std::views::iota(std::size_t{1}, text.size() + 1) |
+           std::views::transform([text](std::size_t size) { return text.substr(0, size); }) |
+           std::views::filter(
+               [](std::string_view start) { return std::string_view{"'])}"}.contains(start.back()); });
+}
+
+/// The condition with a `?` in the place of each value in the diagnostic notation. SQL is stepped over here
+/// and read by SQLite. A value starts with what is no SQL: a quote directly behind a word, `[`, `{`, and `(`
+/// directly behind a number. The library says whether the text up to a bracket or a quote is one item.
+std::string with_the_values_taken_out(std::string_view rest, constants_in_edn &constants)
+{
+    const auto is_of_a_word = [](char each) {
+        return std::isalnum(each, std::locale::classic()) || each == '_' ||
+               std::bit_cast<signed char>(each) < 0;
+    };
+    std::string made;
+    const auto pass = [&](std::size_t count) {
+        made += rest.substr(0, count);
+        rest = rest.substr(std::ranges::min(count, rest.size()));
+    };
+    const auto pass_up_to = [&](std::string_view start, std::string_view end) {
+        pass(start.size());
+        const std::size_t place = rest.find(end);
+        // SQLite says what is wrong with a text or a comment that has no end.
+        pass(place);
+        if (place != std::string_view::npos)
+            pass(end.size());
+    };
+    const auto take_a_value = [&] {
+        for (const std::string_view up_to : starts_that_can_be_a_value(rest))
+            if (std::optional<std::vector<char>> item = item_from_edn(up_to)) {
+                constants.add(std::move(*item));
+                made += " ? ";
+                rest.remove_prefix(up_to.size());
+                return true;
+            }
+        return false;
+    };
+    while (!rest.empty()) {
+        const char first = rest.front();
+        if (first == '\'' || first == '"' || first == '`') {
+            const std::string_view quote = rest.substr(0, 1);
+            pass_up_to(quote, quote);
+        } else if (rest.starts_with("--")) {
+            pass_up_to("--", "\n");
+        } else if (rest.starts_with("/*")) {
+            pass_up_to("/*", "*/");
+        } else if (first == '[' || first == '{') {
+            if (!take_a_value())
+                throw std::invalid_argument{std::format("{:?} starts with no value of EDN", rest)};
+        } else if (is_of_a_word(first)) {
+            const auto end = std::ranges::find_if_not(rest, is_of_a_word);
+            const std::string_view word{rest.begin(), end};
+            const std::string_view behind{end, rest.end()};
+            const bool is_a_number = std::ranges::all_of(
+                word, [](char each) { return std::isdigit(each, std::locale::classic()); });
+            // `like'a%'` is SQL, and the library knows no value that starts so.
+            if (!(behind.starts_with(is_a_number ? '(' : '\'') && take_a_value()))
+                pass(word.size());
+        } else if (std::string_view{"?:@$#"}.contains(first)) {
+            throw std::invalid_argument{
+                std::format("the condition cannot have a parameter such as {}", first)};
+        } else {
+            pass(1);
+        }
+    }
+    return made;
+}
+
 /// `x'ff'` is never equal to a field: SQLite compares bytes with no text and asks nobody. Its program for the
 /// condition has the operation `Blob` for each one.
 void refuse_constants_that_are_bytes(const statement &program)
@@ -583,7 +731,7 @@ void refuse_constants_that_are_bytes(const statement &program)
     while (sqlite3_step(program.get()) == SQLITE_ROW) {
         const void *const operation = sqlite3_column_blob(program.get(), place_of_the_operation);
         if (text_at(operation, sqlite3_column_bytes(program.get(), place_of_the_operation)) == "Blob")
-            throw std::invalid_argument{"write bytes as hex(field) = 'FF', and not as x'ff'"};
+            throw std::invalid_argument{"write bytes as h'ff', and not as x'ff'"};
     }
 }
 
@@ -593,15 +741,19 @@ void pass_the_records_that_fit(const std::string &condition, std::istream &input
                                const std::function<void(std::span<const char>)> &take)
 {
     const database open = opened();
+    const std::string in_sql = with_the_values_taken_out(condition, table().constants());
     // The line ends before the bracket, so that a comment in the condition does not hide it. What leaves the
     // one bracket of the first form, such as `1) order by (size`, breaks in the three of the second one, and
     // what leaves three breaks in the first.
-    const statement alone = prepared(open, std::format("select ({}\n) from r", condition));
-    if (sqlite3_bind_parameter_count(alone.get()) != 0)
-        throw std::invalid_argument{"the condition cannot have a parameter such as ?"};
-    const std::string text = std::format("select 1 from r where ((({}\n)))", condition);
+    const statement alone = prepared(open, std::format("select ({}\n) from r", in_sql));
+    const std::string text = std::format("select 1 from r where ((({}\n)))", in_sql);
     const statement whole = prepared(open, text);
     refuse_constants_that_are_bytes(prepared(open, std::format("explain {}", text)));
+    if (std::cmp_not_equal(sqlite3_bind_parameter_count(whole.get()), table().constants().words().size()))
+        throw std::logic_error{"a value of the condition was lost"};
+    for (const auto &[place, word] : std::views::zip(std::views::iota(1), table().constants().words()))
+        expect_ok(open, sqlite3_bind_text64(whole.get(), place, word.data(), word.size(), release_nothing,
+                                            SQLITE_UTF8));
     table().look_for_other_spellings(condition);
     table().read_from(input);
     while (true) {

@@ -21,7 +21,7 @@ Do not put `build` into PATH for the tests: they use the plain `tail`, `sort` an
 
 ## State
 
-The program builds with GCC 16.0.1 and lightning-cbor bfa9279, and 347 of 347 tests are green in the build `Release`. There are tests
+The program builds with GCC 16.0.1 and lightning-cbor bfa9279, and 374 of 374 tests are green in the build `Release`. There are tests
 for the tags of the formats, and for `lsof`, `vmstat`, `lspci`, `lsusb` and `lsmod`. For the last three, the build makes a second program,
 `typed-userland-with-test-system`, which reads the folder `test-system` of the build in the place of `/sys`.
 
@@ -33,7 +33,7 @@ all records. It now goes out as a byte string. The check is `simdutf::validate_u
 1. `ps` was measured: 5.1 ms for 84 processes and 157 threads. A search with `cat big.log | where text has word` in 200000 lines (15 MB)
    takes about 40 ms, and `grep -nF` takes 3 ms. Most of it is the work of `where` for each record. A search in the whole block before a
    record is made, as in ripgrep, took 8 ms in a trial.
-   `where` with SQL takes 9 to 17 ms more than the form with three words, and every tool starts as fast as before (1.4 ms).
+   `where` with SQL takes 13 to 20 ms more than the form with three words, and every tool starts as fast as before (1.4 ms).
    `src/sql.cpp` is the one file that calls SQLite. Each column has a collation of its own, which compares by the kind of the field.
 2. clang-tidy 23 finds no fault (`test/clang_tidy.sh`). Run the check with Safe C++ (`safec++ -fsyntax-only`, see `test/safe_cxx.sh` in lightning-cbor).
 3. The session works with these tools itself. What it needs often and what has no typed tool yet comes next.
