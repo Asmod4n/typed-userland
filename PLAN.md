@@ -116,7 +116,10 @@ Order, with the tests green after each step:
 6. `tuql` with one block of bytes.
 7. No structs.
 
-## Next: the control channel of a pipeline
+## Put off: the control channel of a pipeline
+
+Decided by the owner on 2026-12-31: the variable says which form a tool gives, and a tool does not have to know who reads on the right. So nothing needs
+this channel now, and nothing of it is built. The plan stays here for the day when a tool has something to say to another one.
 
 Asked for by the owner on 2026-12-31: the tools of one pipeline tell each other that they are there, on which descriptor, and who their parent is. A
 message can say that it goes before others. It is a control channel and nothing else: no record goes through it, there is no
