@@ -157,7 +157,8 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
 - `top`: the records of `ps` and `cpu_percent`, which is the part of one processor that the process took in one second. It ends
   after one round: `typed-userland top | sort -r cpu_percent | head -n 5 | show id name cpu_percent`.
 - `lsof`: every open file of every process, with its working folder, its root folder and its executable. A file that is only mapped
-  is not there.
+  is not there. With no `target`, the kernel does not say the name to this user; for an executable, there may be none. The
+  descriptors of the processes of other users are there for root only.
 - `lspci`, `lsusb`, `lsmod`: every device and every module of the kernel. The names of devices come from `pci.ids` and `usb.ids`, where
   the system has them. `-DSYSTEM_ROOT=/some/folder` lets them read a copy of `/sys`, `/proc/modules` and the two lists.
 - `vmstat`: one record with what the system has done since its start.

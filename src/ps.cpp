@@ -67,10 +67,8 @@ scheduling_of_a_process word_for_the_scheduling(std::int64_t number)
 {
     using enum scheduling_of_a_process;
     constexpr std::array known{
-        std::pair{0, other},       std::pair{1, first_in_first_out},
-        std::pair{2, round_robin}, std::pair{3, batch},
-        std::pair{5, idle},        std::pair{6, deadline},
-        std::pair{7, extended},
+        std::pair{0, other}, std::pair{1, first_in_first_out}, std::pair{2, round_robin}, std::pair{3, batch},
+        std::pair{5, idle},  std::pair{6, deadline},           std::pair{7, extended},
     };
     for (const auto &[each, word] : known)
         if (number == each)
@@ -161,14 +159,16 @@ class process_reader
     void write(const std::filesystem::path &process, record_writer &output)
     {
         const held_folder held{process};
-        // One that ends while this program reads has a part of its files. The second look has a zombie, or nothing.
+        // One that ends while this program reads has a part of its files. The second look has a zombie, or
+        // nothing.
         if (held.is_there() && !could_write(process, held.path(), output))
             static_cast<void>(could_write(process, held.path(), output));
     }
 
   private:
     /// False where the process became a zombie in between.
-    bool could_write(const std::filesystem::path &process, const std::filesystem::path &folder, record_writer &output)
+    bool could_write(const std::filesystem::path &process, const std::filesystem::path &folder,
+                     record_writer &output)
     {
         const std::optional<stat_of_a_task> stat = stat_in(folder);
         const std::optional<std::string> status = text_in(folder / "status");
@@ -181,7 +181,8 @@ class process_reader
         constexpr std::string_view of_a_zombie = "Z";
         const std::filesystem::path files = state == of_a_zombie ? folder_with_the_files(folder) : folder;
         const std::string arguments = text_in(files / "cmdline").value_or("");
-        const std::optional<target_of_a_process> executable = target_in(folder, files / "exe");
+        const std::expected<target_of_a_process, std::error_code> found = target_in(folder, files / "exe");
+        const std::optional<target_of_a_process> executable = found ? std::optional{*found} : std::nullopt;
         const ids users = ids_in(*status, "Uid:");
         const ids groups = ids_in(*status, "Gid:");
         const std::string io = text_in(folder / "io").value_or("");
@@ -213,7 +214,8 @@ class process_reader
             .real_group_id = fixed(groups.real),
             .terminal = number_from<std::uint32_t>(words.at(std::to_underlying(place::terminal)))
                             .and_then(name_of_the_terminal),
-            .terminal_process_group = {terminal_group >= 0, std::ranges::max(terminal_group, std::int64_t{0})},
+            .terminal_process_group = {terminal_group >= 0,
+                                       std::ranges::max(terminal_group, std::int64_t{0})},
             .session = number_at(words, place::session),
             .process_group = number_at(words, place::process_group),
             .threads = number_at(words, place::threads),
@@ -235,7 +237,8 @@ class process_reader
             .guest_seconds_of_children = seconds_at(place::time_of_a_guest_of_children),
             .seconds_waiting_for_devices = seconds_at(place::time_waiting_for_devices),
             .cpu_percent = fixed(percent_of_a_processor(id, number_at(words, place::start), ticks)),
-            .resident = number_at(words, place::resident_pages) * units_.bytes_in_a_page,
+            .resident = resident_in(*status).value_or(number_at(words, place::resident_pages) *
+                                                      units_.bytes_in_a_page),
             .virtual_size = number_at(words, place::virtual_size),
             .shared = fixed(shared_in(*status)),
             .swapped = fixed(bytes_behind(*status, "VmSwap:")),
@@ -325,6 +328,18 @@ class process_reader
         if (found.size() < 2)
             return {};
         return {number_from<std::uint32_t>(found.at(0)), number_from<std::uint32_t>(found.at(1))};
+    }
+
+    /// The number in `stat` is only near to this one (proc_pid_stat(5)). Threads of the kernel and zombies
+    /// have none.
+    static std::optional<std::int64_t> resident_in(std::string_view status)
+    {
+        constexpr std::int64_t bytes_in_a_unit = 1024;
+        const std::vector<std::string_view> found = words_of(line_of(status, "VmRSS:").value_or(""));
+        return found.empty() ? std::nullopt
+                             : number_from<std::int64_t>(found.front()).transform([](std::int64_t units) {
+                                   return units * bytes_in_a_unit;
+                               });
     }
 
     static std::optional<std::uint64_t> shared_in(std::string_view status)

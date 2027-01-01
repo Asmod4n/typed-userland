@@ -6,10 +6,12 @@
 #include "platform.hpp"
 #include "record.hpp"
 
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <sstream>
+#include <system_error>
 
 namespace typed
 {
@@ -99,16 +101,16 @@ struct target_of_a_process {
     std::optional<bool> deleted;
 };
 
-/// Nothing where the process has ended or belongs to another user. The kernel puts ` (deleted)` behind the name of a
+/// An error where the process has ended, or where the kernel does not say it to this user. The kernel puts ` (deleted)` behind the name of a
 /// file that has none any more, and a file can have a name that ends so.
-[[nodiscard]] inline std::optional<target_of_a_process> target_in(const std::filesystem::path &process,
-                                                                  const std::filesystem::path &link)
+[[nodiscard]] inline std::expected<target_of_a_process, std::error_code>
+target_in(const std::filesystem::path &process, const std::filesystem::path &link)
 {
     constexpr std::string_view ending = " (deleted)";
     std::error_code is_hidden;
     std::string target = std::filesystem::read_symlink(link, is_hidden).string();
     if (is_hidden)
-        return std::nullopt;
+        return std::unexpected{is_hidden};
     if (!target.starts_with('/'))
         return target_of_a_process{std::move(target), std::nullopt};
     if (!target.ends_with(ending))

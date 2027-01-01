@@ -551,8 +551,9 @@ struct open_file {
     fixed_optional<std::uint32_t> descriptor;
     fixed_optional<bool> reads;
     fixed_optional<bool> writes;
-    /// The path, or what the kernel says for a file with no path, such as `socket:[1234]`.
-    bytes target;
+    /// The path, or what the kernel says for a file with no path, such as `socket:[1234]`. Absent for a file that the
+    /// kernel shows and whose name it does not say to this user.
+    std::optional<bytes> target;
     /// Absent for what never had a name, and where nobody can say it.
     fixed_optional<bool> deleted;
 };
@@ -591,7 +592,7 @@ CBOR_DEFINE_TYPE(typed::records::activity, 103502);
 CBOR_DEFINE_TYPE(typed::records::kernel_module, 103602);
 CBOR_DEFINE_TYPE(typed::records::pci_device, 103702);
 CBOR_DEFINE_TYPE(typed::records::usb_device, 103802);
-CBOR_DEFINE_TYPE(typed::records::open_file, 103903);
+CBOR_DEFINE_TYPE(typed::records::open_file, 103904);
 CBOR_DEFINE_TYPE(typed::records::line_of_a_text, 104003);
 CBOR_DEFINE_TYPE(typed::records::rules_of_a_program, 104501);
 // Parts of a record, and the record with free fields.

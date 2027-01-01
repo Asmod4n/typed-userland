@@ -108,6 +108,11 @@ What the new form itself brings, tried on 2026-12-31, and not built:
 - For the owner: an absent field fits neither a condition nor its opposite, and nothing says how many records that were.
 - For the owner: a text that starts with `55799(` is taken as records without the switch, also where it is the name of a file in `ls | wc`.
 - For the owner: the switch goes on into the programs that an original starts, such as the hooks of git.
+- The words of `tuql` cannot name a place in a list, so the join of `ss` and `ps` needs a text of SQL: `"processes[0].id"`. No words group
+  records either. Each of three tasks that compared one `tuql` with a line of the old tools on 2027-01-01 needed one of the two.
+- `ss` gives the `send_queue` of a socket that listens as 0, because `/proc/net` says so. The original asks the kernel over netlink, and gives there
+  how many connections may wait.
+- `test/same.py` compares no `lsusb`, `lsmod`, `journalctl`, `systemctl`, `top` and `who`: the test system has nothing that they could show.
 - A word that a field never has, as in `state EQ runing`, gives nothing and no error.
 - A text behind CBOR in one pipe, as in `(ls; echo 12345)`, is read as numbers. Several writers on one pipe mix large records.
 

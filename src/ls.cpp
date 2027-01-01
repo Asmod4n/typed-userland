@@ -1,4 +1,5 @@
-// ls [--color=auto] [folder]: every entry with every field, in the order of the bytes of the names. The receiver chooses.
+// ls [--color=auto] [folder]: every entry with every field, in the order of the bytes of the names. The
+// receiver chooses.
 #include "files.hpp"
 #include "tools.hpp"
 
@@ -7,13 +8,16 @@ namespace
 
 using namespace typed;
 
-/// Most distributions have `alias ls='ls --color=auto'`. It asks for colours on a terminal, and a record has none.
+/// Most distributions have `alias ls='ls --color=auto'`. It asks for colours on a terminal, and a record has
+/// none.
 constexpr std::string_view option_of_the_alias = "--color=auto";
 
 void list(arguments given, record_writer &output)
 {
-    std::erase(given, option_of_the_alias);
-    take_no_options(given);
+    // The alias puts its option in front, and a name can be equal to it.
+    if (!given.empty() && given.front() == option_of_the_alias)
+        given.erase(given.begin());
+    given = names_of_files(given);
     if (given.size() > 1)
         throw std::invalid_argument{"use: ls [folder]"};
     std::vector<std::filesystem::path> files;

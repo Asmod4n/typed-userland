@@ -14,6 +14,7 @@ For the Claude Code session that takes over. `README.md` says what the program i
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-16 \
       -DLIGHTNING_CBOR_DIR=../lightning-cbor "-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc"
 cmake --build build
+python3 test/same.py build
 sh test/run.sh build typed-userland
 ```
 

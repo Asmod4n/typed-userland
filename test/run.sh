@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs the tools of the folder $1, whose program has the name $2, and compares what they give. Every fault is printed; the exit code is 1 then.
+# Runs the tools of the folder $1, whose program has the name $2, and compares what they give. What an old command can say too is in
+# test/same.py, and here is what no old command has: the formats, the secrets, what is refused, SQL and the Tab key. Every fault is printed; the exit code is 1 then.
 bin=$(cd "$1" && pwd)
 program=$2
 work=$(mktemp -d)
@@ -82,40 +83,8 @@ fault "an item that is no record" "$bin/where" size GT 1 <"$work/number"
 
 is "where passes a record before the input ends" "$(hex five)" "$({ "$bin/ls" "$work/d"; sleep 0.6; } | "$bin/where" name EQ five | { timeout 0.3 head -c 20 | wc -c >"$work/early"; cat >/dev/null; }; [ "$(cat "$work/early")" -gt 0 ] && hex five)"
 
-# The same facts from the GNU tool and from the typed tool
 mkdir -p "$work/tree/a/b" "$work/tree/c"; head -c 9000 /dev/urandom >"$work/tree/a/b/one"; ln "$work/tree/a/b/one" "$work/tree/c/again"; head -c 5000 /dev/urandom >"$work/tree/c/two"
-is "find: every file" "$(cd "$work" && /usr/bin/find tree | sort)" "$(cd "$work" && "$bin/find" tree | "$bin/show" path | cells | sort)"
-is "du: allocated" "$(/usr/bin/du -B1 "$work/tree" | awk '{print $1}' | tail -1)" "$("$bin/du" "$work/tree" | "$bin/tail" -n 1 | "$bin/show" allocated | cells)"
-is "du: size" "$(/usr/bin/du -b "$work/tree" | awk '{print $1}' | tail -1)" "$("$bin/du" "$work/tree" | "$bin/tail" -n 1 | "$bin/show" size | cells)"
-theirs=$(/usr/bin/df -B1 --output=source,fstype,size,pcent,itotal,ipcent,target / | tail -1 | tr -d % | sed 's/  */ /g')
-is "df: the root as df gives it" "$theirs" "$("$bin/df" | "$bin/where" target EQ / | "$bin/tail" -n 1 | "$bin/show" source type size used_percent inodes inodes_used_percent target | cells)"
-is "df: the size of the root" "$(/usr/bin/df -B1 --output=size / | tail -1 | tr -d ' ')" "$("$bin/df" | "$bin/where" target EQ / | "$bin/tail" -n 1 | "$bin/show" size | cells)"
-is "id: the groups" "$(/usr/bin/id -G | tr ' ' '\n' | sort -n)" "$("$bin/id" | "$bin/show" group_id | cells | sort -n)"
-is "uname" "$(/usr/bin/uname -snrm)" "$("$bin/uname" | "$bin/show" system node release machine | cells)"
-is "env: the count" "$(/usr/bin/env -0 | tr -dc '\000' | wc -c)" "$("$bin/env" | "$bin/wc" | "$bin/show" records | cells)"
-is "env: a value" "a = b" "$(X='a = b' "$bin/env" | "$bin/where" name EQ X | "$bin/show" value | cells)"
-is "env with a program is the original" yes "$("$bin/env" A=1 echo yes)"
 printf 'one two\n  three\tfour\n\nlast' >"$work/text"
-is "wc of a file" "$(/usr/bin/wc "$work/text" | awk '{print $1, $2, $3}')" "$("$bin/wc" "$work/text" | "$bin/show" lines words bytes | cells)"
-is "stat" "$(/usr/bin/stat -c '%i %s' "$work/text")" "$("$bin/stat" "$work/text" | "$bin/show" inode size | cells)"
-"$bin/stat" "$work/text" /not/there "$work/cut" >"$work/two" 2>"$work/err"; is "stat: one file is missing: the exit code" 2 $?; cat "$work/err"
-is "stat: one file is missing: the others come" 2 "$("$bin/wc" <"$work/two" | "$bin/show" records | cells)"
-"$bin/who" >"$work/who" 2>/dev/null; is "who ends well where there is a list, and with an error where there is none" "$(test -e /run/utmp && echo 0 || echo 2)" $?
-
-"$bin/ls" "$work/d" | "$bin/sort" size | cat >"$work/sorted"
-is "head and tail make the whole" "$("$bin/show" --raw <"$work/sorted")" "$({ "$bin/head" -n 3 <"$work/sorted"; "$bin/tail" -n 4 <"$work/sorted"; } | "$bin/show" --raw)"
-is "tac twice is the same" "$(od -An -tx1 "$work/sorted")" "$("$bin/tac" <"$work/sorted" | "$bin/tac" | od -An -tx1)"
-is "shuf keeps every record" "$(names <"$work/sorted" | tr ' ' '\n' | sort)" "$("$bin/shuf" <"$work/sorted" | names | tr ' ' '\n' | sort)"
-is "uniq by a field" "file folder link" "$("$bin/ls" "$work/d" | "$bin/sort" type | "$bin/uniq" type | "$bin/show" type | cells | tr '\n' ' ' | sed 's/ $//')"
-is "uniq of whole records" 7 "$(cat "$work/seq" "$work/seq" | "$bin/sort" inode | "$bin/uniq" | "$bin/wc" | "$bin/show" records | cells)"
-is "cut" '{"size": 5, "user": "root"}' "$("$bin/ls" "$work/d" | "$bin/where" name EQ five | "$bin/cut" size user | raw)"
-is "where has" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" name HAS iv | names)"
-fault "where has on a number" "$bin/where" size HAS 5 <"$work/seq"
-printf 'name       size\nLICENSE    11358\nREADME.md  6476\n' >"$work/table"
-for t in head tail tac wc uniq shuf show; do fault "text is no input for $t" "$bin/$t" <"$work/table"; done
-fault "head: no count" "$bin/head" -n x <"$work/seq"
-fault "cut: a field that no record has" "$bin/cut" sise <"$work/seq"
-is "cat and tee pass records" "$(od -An -tx1 "$work/seq")" "$(cat "$work/seq" | tee "$work/copy" | od -An -tx1)"
 
 # A file is for a person: it gets EDN, and the tools read it again
 "$bin/ls" "$work/d" >"$work/list.edn"
@@ -312,22 +281,6 @@ is "terminal: a source gives EDN" "$("$bin/ls" "$work/d" | "$bin/show" --raw)" "
 is "terminal: the end of a pipe gives EDN, without a switch of its own" "$("$bin/ls" "$work/d" | "$bin/where" name EQ five | "$bin/show" --raw)" "$(on_a_terminal "$bin/ls $work/d | env -u TYPED_PIPE $bin/head -n 99 | $bin/where name EQ five")"
 is "terminal: no control character comes through" 0 "$(on_a_terminal "$bin/ls $work/d" | LC_ALL=C tr -d '\n\040-\176' | wc -c)"
 
-# ps against the ps of the system, with a process that stands still
-cp /usr/bin/sleep "$work/a) R 1 (b"
-"$work/a) R 1 (b" 60 & still=$!
-sleep 0.1; kill -STOP $still
-one() { "$bin/ps" | "$bin/where" id EQ $still | "$bin/show" "$@" | cells; }
-theirs() { /usr/bin/ps -o "$1" -p $still | tail -n 1 | sed 's/^ *//; s/ *$//; s/  */ /g'; }
-is "ps: numbers and names" "$(theirs pid=,ppid=,user=,uid=,sid=,pgid=,nlwp=,ni=,vsz=)" "$(one id parent user user_id session process_group threads nice virtual_size | awk '{$9 /= 1024; print}')"
-is "ps: a name with brackets" "a) R 1 (b stopped" "$(one name state)"
-is "ps: the arguments are a list" "['$work/a) R 1 (b', '60']" "$(one arguments)"
-their_start=$(date -d "$(theirs lstart=)" +%s); our_start=$(date -d "$(one started)" +%s)
-is "ps: the start, to one second" yes "$([ $((their_start - our_start)) -le 1 ] && [ $((our_start - their_start)) -le 1 ] && echo yes)"
-is "ps: every process" yes "$([ "$("$bin/ps" | "$bin/where" id EQ 1 | "$bin/wc" | "$bin/show" records | cells)" = 1 ] && [ "$("$bin/ps" | "$bin/wc" | "$bin/show" records | cells)" -gt 3 ] && echo yes)"
-is "ps: with arguments it is the original" "$(/usr/bin/ps -o pid= -p $still)" "$("$bin/ps" -o pid= -p $still)"
-is "ps: the terminal" "$(on_a_terminal "/usr/bin/ps -o tty= -p \$\$; true" | tr -d ' ' | sed 's/[0-9]*$//')" "$(on_a_terminal "$bin/ps | $bin/where id EQ \$\$ | $bin/show terminal" | cells | sed 's/[0-9]*$//')"
-kill -KILL $still
-
 # Secrets
 tag=1397048146
 ps_of() { # runs a program with this name and these arguments, and gives its arguments as ps has them
@@ -375,59 +328,6 @@ is "values on a terminal cannot steer it" 0 "$(on_a_terminal "$bin/ls $work/d | 
 
 # Two forms of one key are one key (RFC 8949, section 5.6.1): {7: 1, 7: 2} with 7 in one byte and in two
 is "two forms of one key, and the first counts" 1 "$(printf '\331\331\367\242\007\001\030\007\002' | "$bin/values" 7 | tr -d '\0')"
-
-# Threads, and top
-python3 -c 'import threading, time
-for _ in range(3): threading.Thread(target=time.sleep, args=(20,), daemon=True).start()
-time.sleep(20)' &
-several=$!
-sh -c 'while :; do :; done' &
-busy=$!
-sleep 1
-is "ps: the threads of a process" "$(ls "/proc/$several/task" | sort | tr '\n' ' ')" "$("$bin/ps" | "$bin/where" id EQ $several | "$bin/show" --raw | sed 's/.*"thread_list": \[//' | grep -oE '"id": [0-9]+' | grep -oE '[0-9]+' | head -4 | sort | tr '\n' ' ')"
-is "ps: one thread is in the list too" $busy "$("$bin/ps" | "$bin/where" id EQ $busy | "$bin/values" 'thread_list[0].id' | tr -d '\0')"
-is "top: a process that never waits" yes "$("$bin/top" | "$bin/where" id EQ $busy | "$bin/where" cpu_percent GT 20.0 | "$bin/values" id | grep -q . && echo yes)"
-is "top: a process that waits" 0 "$("$bin/top" | "$bin/where" id EQ $several | "$bin/values" cpu_percent | tr -d '\0')"
-is "top with an option is the original" "$(/usr/bin/top -v)" "$("$bin/top" -v)"
-kill $several $busy
-
-# The tools that ask the system
-one() { "$bin/show" "$@" | cells; }
-is "free: total" "$(/usr/bin/free -b | awk '/^Mem/ {print $2}')" "$("$bin/free" | one total)"
-is "uptime" yes "$("$bin/uptime" | "$bin/where" up_seconds GT 0 | "$bin/values" up_seconds | grep -q . && echo yes)"
-is "date" "$(TZ=Asia/Tokyo /usr/bin/date '+%F %Z') 32400" "$(TZ=Asia/Tokyo "$bin/date" | "$bin/values" abbreviation offset_seconds | tr '\0' ' ' | sed "s/^/$(TZ=Asia/Tokyo /usr/bin/date +%F) /; s/ $//")"
-is "date with a format is the original" "$(/usr/bin/date +%F)" "$("$bin/date" +%F)"
-is "sha256sum" "$(cd "$work/d" && /usr/bin/sha256sum five big | tr -s ' ')" "$(cd "$work/d" && "$bin/sha256sum" five big | "$bin/show" --raw | sed -E "s/.*\"path\": '([^']*)'.*\"digest\": h'([^']*)'.*/\2 \1/")"
-is "md5sum of a name with the end of a line" 1 "$(printf x >"$work/$(printf 'n\nl')"; "$bin/md5sum" "$work/$(printf 'n\nl')" | "$bin/values" digest | tr -dc '\0' | wc -c)"
-fault "sha256sum of no file" "$bin/sha256sum" "$work/nope"
-is "lscpu" "$(/usr/bin/uname -m)" "$("$bin/lscpu" | "$bin/where" field EQ Architecture: | one data)"
-is "findmnt" "$(/usr/bin/findmnt -n -o FSTYPE /)" "$("$bin/findmnt" / | one fstype)"
-
-# git
-repo="$work/repo"; g() { /usr/bin/git -C "$repo" -c user.name=Ann -c user.email=ann@example.org "$@"; }
-/usr/bin/git init -q "$repo"; echo 1 >"$repo/a"; echo 2 >"$repo/b c"; echo 3 >"$repo/z"; g add .; g commit -qm 'first
-	
-the body'; echo 4 >>"$repo/z"; g commit -qam second; g tag v1
-printf 'caf\351' >"$work/message"; g -c i18n.commitEncoding=UTF-8 commit -q --allow-empty -F "$work/message" 2>/dev/null
-is "git log has every commit" "$(g rev-list HEAD | tr '\n' ' ')" "$("$bin/git" -C "$repo" log | "$bin/values" commit | tr '\0' ' ')"
-is "git log: fields" "Ann|second|[\"tag: v1\"]|$(g log -1 --skip=1 --format=%ct)" "$("$bin/git" -C "$repo" log --skip=1 -n 1 | "$bin/values" author subject refs | tr '\0' '|')$(/usr/bin/date -d "$("$bin/git" -C "$repo" log --skip=1 -n 1 | one committed)" +%s)"
-latin1=$(printf 'tree %s\nauthor Ann <ann@example.org> 1 +0000\ncommitter Ann <ann@example.org> 1 +0000\n\ncaf\351\n' "$(g rev-parse 'HEAD^{tree}')" | g hash-object -t commit -w --stdin)
-is "git log: a subject that is no UTF-8 comes as bytes" '"caf\x{e9}"' "$("$bin/git" -C "$repo" log -n 1 "$latin1" | "$bin/show" subject | cells)"
-g mv a 'new name'; echo 5 >>"$repo/b c"; rm "$repo/z"; : >"$repo/$(printf 'n\nl')"
-is "git status" "b c|unchanged|modified|new name|renamed|unchanged|z|unchanged|deleted|n
-l|unchanged|untracked|" "$("$bin/git" -C "$repo" status | "$bin/values" path staged unstaged | tr '\0' '|')"
-is "git log --oneline is the original" "$(g log --oneline)" "$("$bin/git" -C "$repo" log --oneline)"
-is "off: git is the original" "$(g status)" "$(TYPED_PIPE='' "$bin/git" -C "$repo" status)"
-fault "git log of an unknown name" "$bin/git" -C "$repo" log nope
-
-# The network. These two tools are not on every system.
-if command -v ip >/dev/null; then
-	is "ip addr" "$(ip -o link | wc -l)" "$("$bin/ip" addr | "$bin/values" ifindex | tr -dc '\0' | wc -c)"
-	is "ip with a word that changes something is the original" "$(ip link set nope up 2>&1)" "$("$bin/ip" link set nope up 2>&1)"
-fi
-if command -v ss >/dev/null; then
-	is "ss: every port that listens" "$(/usr/bin/ss -Hltn | awk '{sub(".*:", "", $4); print $4}' | /usr/bin/sort -n | tr '\n' ' ')" "$("$bin/ss" | "$bin/where" state EQ listen | "$bin/values" local_port | tr '\0' '\n' | /usr/bin/sort -n | tr '\n' ' ')"
-fi
 
 # A journal with a password in the arguments of a process
 if command -v /lib/systemd/systemd-journal-remote >/dev/null; then
@@ -748,19 +648,6 @@ is "a secret that is undefined is NULL" 1 "$(printf '{"a": 1397048146(undefined)
 fault "a field of the format that no record has" "$bin/tuql" SELECT target <"$work/schema"
 { printf '{"a0": 1'; i=1; while [ $i -lt 90000 ]; do echo ", \"$i\": 1"; i=$((i + 1)); done; echo '}'; } >"$work/wide.json"
 is "a record grows, and the next tool still takes it" 1 "$("$bin/where" a0 EQ 1 <"$work/wide.json" | "$bin/wc" | "$bin/show" records | cells)"
-
-# Open files, and the counters of the system
-/usr/bin/sleep 60 <"$work/d/five" 7>>"$work/log" 8<>"$work/log" & reader=$!
-sleep 0.1
-opened() { "$bin/lsof" | "$bin/where" process EQ $reader | "$bin/where" descriptor EQ "$1" | "$bin/values" reads writes target | tr '\0' ' '; }
-is "lsof: how each file is open" "true false $work/d/five false true $work/log true true $work/log " "$(opened 0)$(opened 7)$(opened 8)"
-is "lsof: every descriptor" "$(ls "/proc/$reader/fd" | /usr/bin/sort -n | tr '\n' ' ')" "$("$bin/lsof" | "$bin/where" process EQ $reader | "$bin/where" use EQ descriptor | "$bin/sort" descriptor | "$bin/values" descriptor | tr '\0' ' ')"
-is "lsof: the folder and the executable" "$(pwd -P) $(readlink "/proc/$reader/exe") sleep " "$("$bin/lsof" | "$bin/where" process EQ $reader | "$bin/where" use EQ 'working folder' | "$bin/values" target | tr '\0' ' ')$("$bin/lsof" | "$bin/where" process EQ $reader | "$bin/where" use EQ executable | "$bin/values" target process_name | tr '\0' ' ')"
-kill $reader
-started() { awk '/^processes/ {print $2}' /proc/stat; }
-before=$(started); during=$("$bin/vmstat" | "$bin/values" processes_started | tr -d '\0'); after=$(started)
-is "vmstat: the processes that were started" yes "$([ "$before" -le "$during" ] && [ "$during" -le "$after" ] && echo yes)"
-is "vmstat: the times are the ones of the kernel" yes "$("$bin/vmstat" | "$bin/values" user_seconds kernel_seconds idle_seconds | tr '\0' ' ' | awk -v ticks="$(getconf CLK_TCK)" '{u=$1; k=$2; i=$3; getline <"/proc/stat"; d=$2/ticks-u; e=$4/ticks-k; f=$5/ticks-i; print (d>=0 && d<5 && e>=0 && e<5 && f>=0 && f<60) ? "yes" : "no"}')"
 
 # Devices and modules, from a copy of /sys that has some. The second program of the build looks there.
 system=$bin/test-system

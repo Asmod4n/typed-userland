@@ -15,9 +15,9 @@ struct sum {
     std::uint64_t size = 0;
 };
 
-void add_up(const arguments &given, record_writer &output)
+void add_up(const arguments &words, record_writer &output)
 {
-    take_no_options(given);
+    const arguments given = names_of_files(words);
     unread_files unread;
     std::set<std::pair<std::uint64_t, std::uint64_t>> counted;
     const arguments roots = given.empty() ? arguments{"."} : given;

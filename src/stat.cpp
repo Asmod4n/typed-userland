@@ -7,9 +7,9 @@ namespace
 
 using namespace typed;
 
-void give_the_status(const arguments &given, record_writer &output)
+void give_the_status(const arguments &words, record_writer &output)
 {
-    take_no_options(given);
+    const arguments given = names_of_files(words);
     if (given.empty())
         throw std::invalid_argument{"use: stat file..."};
     file_writer writer{"stat", output};

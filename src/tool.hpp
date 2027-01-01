@@ -69,8 +69,8 @@ struct formats {
 };
 
 /// TYPED_PIPE, TYPED_TERM and TYPED_FILE hold `cbor` or `edn`. Unset and empty are the same. A value that is
-/// not known is an error, so that a typing mistake does not change the format without a word. Where TYPED_PIPE
-/// says nothing, a tool gives to a pipe what it got from the pipe.
+/// not known is an error, so that a typing mistake does not change the format without a word. Where
+/// TYPED_PIPE says nothing, a tool gives to a pipe what it got from the pipe.
 inline formats formats_of_the_environment()
 {
     formats chosen{.in_a_pipe = format_of_the_pipeline().value_or(format::cbor)};
@@ -217,6 +217,16 @@ inline bool has_an_option_of_the_original(const arguments &given, std::string_vi
     });
 }
 
+/// Every word behind the first `--` is a name, also one that starts with `-`.
+inline constexpr std::string_view end_of_the_options = "--";
+
+inline bool has_an_option_before_the_names(const arguments &given, std::string_view known_option)
+{
+    const auto is_before = [](std::string_view argument) { return argument != end_of_the_options; };
+    return has_an_option_of_the_original({std::from_range, given | std::views::take_while(is_before)},
+                                         known_option);
+}
+
 /// What stands in the places of the arguments of a filter that are no option.
 enum class places : std::uint8_t {
     of_files,
@@ -231,11 +241,13 @@ enum class places : std::uint8_t {
 inline bool names_a_file(std::string_view word)
 {
     std::error_code ignored;
-    return !is_a_known_field(word.substr(0, word.find_first_of(".["))) && std::filesystem::exists(word, ignored);
+    return !is_a_known_field(word.substr(0, word.find_first_of(".["))) &&
+           std::filesystem::exists(word, ignored);
 }
 
-/// Says whether the input decides who works. Only then does anybody look at it, because the GNU tool never waits for
-/// an input that it does not read. What the folder holds by chance never makes a file of the name of a field.
+/// Says whether the input decides who works. Only then does anybody look at it, because the GNU tool never
+/// waits for an input that it does not read. What the folder holds by chance never makes a file of the name
+/// of a field.
 inline bool could_be_for_records(const arguments &given, std::string_view known_option, places are)
 {
     constexpr std::string_view option_with_a_number = "-n";
@@ -265,8 +277,9 @@ inline bool could_be_for_records(const arguments &given, std::string_view known_
     std::unreachable();
 }
 
-/// Says whether the original takes its input from the pipe with these arguments. With a file, with an option that asks
-/// for something else, and in every case of doubt it does not, and then nobody may wait for the input.
+/// Says whether the original takes its input from the pipe with these arguments. With a file, with an option
+/// that asks for something else, and in every case of doubt it does not, and then nobody may wait for the
+/// input.
 inline bool the_original_reads_the_input(const call &from)
 {
     constexpr auto other_sources = std::to_array<std::string_view>({"--files", "--ec", "--in"});
@@ -278,10 +291,13 @@ inline bool the_original_reads_the_input(const call &from)
             return false;
         if (each == "--help" || each == "--version")
             return false;
-        if (is_a_long_one && std::ranges::any_of(other_sources, [each](std::string_view name) { return each.starts_with(name); }))
+        if (is_a_long_one && std::ranges::any_of(other_sources, [each](std::string_view name) {
+                return each.starts_with(name);
+            }))
             return false;
         // With one of these two, shuf reads nothing.
-        if (from.name == "shuf" && is_an_option && !is_a_long_one && each.find_first_of("ei") != std::string_view::npos)
+        if (from.name == "shuf" && is_an_option && !is_a_long_one &&
+            each.find_first_of("ei") != std::string_view::npos)
             return false;
         std::error_code ignored;
         if (!is_an_option && each != "-" && std::filesystem::exists(each, ignored))
@@ -307,14 +323,15 @@ inline bool the_original_works(role part, const call &from, std::string_view kno
     const bool is_on = formats_of_the_environment().are_chosen || from.asks_for_records;
     switch (part) {
     case role::source:
-        return !is_on || has_an_option_of_the_original(given, known_option);
+        return !is_on || has_an_option_before_the_names(given, known_option);
     case role::source_with_options:
         return !is_on;
     case role::filter:
         if (has_an_option_of_the_original(given, known_option) || (!is_on && input_is_a_terminal()))
             return true;
-        return !is_on && !(could_be_for_records(given, known_option, are) &&
-                           says_that_it_is_typed(start_of_the_input(size_of_the_longest_tag, can_become_a_tag)));
+        return !is_on &&
+               !(could_be_for_records(given, known_option, are) &&
+                 says_that_it_is_typed(start_of_the_input(size_of_the_longest_tag, can_become_a_tag)));
     case role::of_its_own:
     case role::display:
         return false;
@@ -390,6 +407,16 @@ inline void take_no_options(const arguments &given)
             throw std::invalid_argument{std::format(
                 "{:?} is no name of a file; there are no options, because every field is always there",
                 argument)};
+}
+
+/// The same for names that can stand behind `--`. It gives the names.
+[[nodiscard]] inline arguments names_of_files(const arguments &given)
+{
+    const auto end = std::ranges::find(given, end_of_the_options);
+    arguments names{given.begin(), end};
+    take_no_options(names);
+    names.append_range(std::ranges::subrange{end, given.end()} | std::views::drop(1));
+    return names;
 }
 
 } // namespace typed

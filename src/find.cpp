@@ -7,9 +7,9 @@ namespace
 
 using namespace typed;
 
-void find_every_file(const arguments &given, record_writer &output)
+void find_every_file(const arguments &words, record_writer &output)
 {
-    take_no_options(given);
+    const arguments given = names_of_files(words);
     file_writer writer{"find", output};
     for (const std::string_view root : given.empty() ? arguments{"."} : given)
         walk(

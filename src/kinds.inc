@@ -70,6 +70,7 @@ kind{"USB device", 2, 103802, "port:text bus:uint number:uint vendor_id:uint pro
 kind{"open file", 1, 103901, "process:int process_name:bytes user:text? user_id:uint? use:text descriptor:uint? reads:bool? writes:bool? target:bytes"},
 kind{"open file", 2, 103902, "process:int process_name:bytes user:text? user_id:uint? use:<descriptor|working folder|root folder|executable> descriptor:uint? reads:bool? writes:bool? target:bytes"},
 kind{"open file", 3, 103903, "process:int process_name:bytes user:text? user_id:uint? use:<descriptor|working folder|root folder|executable> descriptor:uint? reads:bool? writes:bool? target:bytes deleted:bool?"},
+kind{"open file", 4, 103904, "process:int process_name:bytes user:text? user_id:uint? use:<descriptor|working folder|root folder|executable> descriptor:uint? reads:bool? writes:bool? target:bytes? deleted:bool?"},
 kind{"line of a text", 2, 104002, "number:uint text:text|bytes"},
 kind{"line of a text", 3, 104003, "number:uint text:text|bytes"},
 kind{"rules for secrets", 1, 104501, "program:text arguments:{text:text} attached:[text]? environment:{text:text}?"},

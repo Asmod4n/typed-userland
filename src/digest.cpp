@@ -13,7 +13,7 @@ void compute(std::string_view tool, const arguments &given, record_writer &outpu
     // Behind the digest stand a space and a letter for the kind of the read.
     constexpr std::size_t before_the_name = 2;
     arguments asked{"--zero", "--"};
-    asked.append_range(given);
+    asked.append_range(names_of_files(given));
     running_original original{tool, asked};
     for (std::string line; std::getline(original.output(), line, '\0');) {
         const std::string_view digits = std::string_view{line}.substr(0, line.find(' '));

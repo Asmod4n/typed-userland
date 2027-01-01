@@ -69,11 +69,14 @@ class file_lister
     void write_the_target(const std::filesystem::path &process, const std::filesystem::path &link,
                           records::open_file &made)
     {
-        const std::optional<target_of_a_process> target = target_in(process, link);
-        if (!target)
+        const std::expected<target_of_a_process, std::error_code> target = target_in(process, link);
+        // The file has closed, or the process has ended. A thread of the kernel has no executable.
+        if (!target && (target.error() == std::errc::no_such_file_or_directory || target.error() == std::errc::no_such_process))
             return;
-        made.target = bytes_of(target->path.native());
-        made.deleted = fixed(target->deleted);
+        if (target) {
+            made.target = bytes_of(target->path.native());
+            made.deleted = fixed(target->deleted);
+        }
         output_.write_record(made);
     }
 
