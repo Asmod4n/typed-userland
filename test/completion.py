@@ -48,24 +48,30 @@ def pipelines_behind(source):
 
     for start in (["sort"], ["sort", "-r"], ["cut"], ["show"], ["values"], ["uniq"]):
         yield from (start + [word] for word, _ in next_words(*start) if word != "-r")
-    for start in (["where"], ["where", "not"], ["tuql", "where"], ["tuql", "select", "all", "where"]):
+    conditions = (["where"], ["where", "NOT"], ["tuql", "WHERE"], ["tuql", "SELECT", "ALL", "WHERE"])
+    for start in conditions + (["where", "name", "EQ", "x", "OR"],):
         for field, description in next_words(*start):
-            if field == "not":
+            # Behind OR, a comparison with no field is offered as well.
+            if field.isupper():
+                if field != "NOT" and field not in ("IS", "BETWEEN"):
+                    yield start + [field, "x"]
                 continue
             for comparison, _ in next_words(*start, field):
                 words = start + [field, comparison]
-                if comparison == "is":
-                    yield from (words + ["null"], words + ["not", "null"])
+                if comparison == "IS":
+                    yield from (words + ["NULL"], words + ["NOT", "NULL"])
                     continue
                 values = [value for value, _ in next_words(*words)] or [SAMPLES[description.split(",")[0]]]
                 for value in values:
-                    more = {"between": [value, "and", value], "in": [value + ",", value]}
-                    yield words + more.get(comparison, [value])
-    for start in (["tuql", "select"], ["tuql", "order", "by"]):
+                    yield words + ([value, "AND", value] if comparison == "BETWEEN" else [value])
+    for start in (["tuql", "SELECT"], ["tuql", "ORDER", "BY"]):
         for field, _ in next_words(*start):
             yield start + [field]
-            if field != "all":
-                yield from (start + [field + ",", second] for second, _ in next_words(*start, field + ",")[-2:])
+            if field != "ALL":
+                more = [word for word, _ in next_words(*start, field)]
+                yield from (start + [field, second] for second in [word for word in more if word.islower()][-2:])
+                yield from (start + [field, second] for second in more if second in ("ASC", "DESC"))
+                yield from (start + [field, "DESC", second] for second in more[-1:] if "DESC" in more and second.islower())
 
 
 def check_what_is_legal():
@@ -127,7 +133,7 @@ def check_the_shells():
     lines = [
         ("TYPED_PIPE=cbor ls | where hid", "where hidden"),
         ("TYPED_PIPE=cbor ps | sort execu", "sort executable"),
-        ("TYPED_PIPE=cbor ps | where state eq wait", r"waiting\ for\ a\ device"),
+        ("TYPED_PIPE=cbor ps | where state EQ wait", r"waiting\ for\ a\ device"),
         ("typed-userland df | typed-userland where inodes_av", "inodes_available"),
         ("echo $(TYPED_PIPE=cbor df | sort targ", "sort target"),
         # Everywhere else the shell does what it did before.

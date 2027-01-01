@@ -18,7 +18,7 @@ namespace typed
 struct parameter {
     /// With its colon.
     std::string name;
-    std::string_view value;
+    std::string value;
 };
 
 /// Gives each record of the input for which the condition is true to `take`, as it came, one after the other.

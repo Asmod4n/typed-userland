@@ -1327,6 +1327,8 @@ struct scanned_condition {
     /// Outside of every bracket: whether a `from` stands there, and where the first word behind its place
     /// does.
     bool has_a_from = false;
+    /// A field of the answer can come from two places. A name in double quotes does not count.
+    bool has_several_selects = false;
     std::optional<std::size_t> behind_the_from = std::nullopt;
 };
 
@@ -1451,6 +1453,9 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
             if (!(behind.starts_with(is_a_number ? '(' : '\'') && take_a_value())) {
                 made.words.emplace_back(word);
                 look_for_the_from(word);
+                constexpr auto several = std::to_array<std::string_view>({"union", "intersect", "except"});
+                made.has_several_selects = made.has_several_selects ||
+                                           std::ranges::any_of(several, [word](std::string_view each) { return is_the_word(word, each); });
                 pass(word.size());
             }
         } else if (first == ':' && rest.size() > 1 && is_of_a_word(rest.at(1))) {
@@ -1462,7 +1467,8 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
             pass(rest.size() - behind.size());
         } else if (std::string_view{"?:@$#"}.contains(first)) {
             throw std::invalid_argument{std::format(
-                "a value from an argument has a name with a colon, as in .param set :name VALUE \"user = :name\", not {}",
+                "SQL in one text holds its values itself, and not {}. With no text around it, a value is a word of its own: "
+                "user EQ root",
                 rest)};
         } else {
             if (first == '(')
@@ -1543,7 +1549,10 @@ std::vector<std::string> texts_to_bind(const statement &whole, std::span<const s
         const auto found = std::ranges::find(parameters, std::string_view{name}, &parameter::name);
         // The shell of SQLite takes NULL for it, and then nothing fits.
         if (found == parameters.end())
-            throw std::invalid_argument{std::format("{0} has no value: .param set {0} VALUE stands before the SQL", name)};
+            throw std::invalid_argument{std::format(
+                "SQL in one text holds its values itself, and not {}. With no text around it, a value is a word of its "
+                "own: user EQ root",
+                name)};
         used.insert(found->name);
         made.emplace_back(found->value);
     }
@@ -2009,10 +2018,7 @@ void give_the_answer(const std::string &statement_in_sql, std::span<const parame
     bind_the_texts(open, whole, bound);
 
     // Behind `union`, a field comes from several places, and SQLite names only the first one.
-    constexpr auto several = std::to_array<std::string_view>({"union", "intersect", "except"});
-    const bool has_one_origin = std::ranges::none_of(in_sql.words, [&](const std::string &word) {
-        return std::ranges::any_of(several, [&](std::string_view each) { return is_the_word(word, each); });
-    });
+    const bool has_one_origin = !in_sql.has_several_selects;
 
     std::vector<value> keys;
     for (const int place : std::views::iota(0, count)) {

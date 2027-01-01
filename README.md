@@ -5,9 +5,9 @@ One program that wraps the command line tools that a person or an agent needs al
 a space or the end of a line in it is one value.
 
 ```
-typed-userland ps | where resident gt 100000000 | sort -r resident | show id name user resident
-typed-userland ss | where local_port eq 8080
-typed-userland git log -n 20 | where author eq Ann | show authored subject
+typed-userland ps | where resident GT 100000000 | sort -r resident | show id name user resident
+typed-userland ss | where local_port EQ 8080
+typed-userland git log -n 20 | where author EQ Ann | show authored subject
 ```
 
 - Scripts keep working: without a switch, every tool runs the original from `/usr/bin`.
@@ -67,7 +67,7 @@ on, for this command only. Without the switch, and with an input that has no tag
 `TYPED_PIPE=cbor` makes a source such as `ls` give records. Without it, the GNU tool from `/usr/bin` runs.
 
 ```
-TYPED_PIPE=cbor ls | where size gt 1000 | sort -r size | show name size user
+TYPED_PIPE=cbor ls | where size GT 1000 | sort -r size | show name size user
 ```
 
 Only the source needs it. An option that only the GNU tool has, such as `ls -l`, runs the GNU tool, also with the switch.
@@ -80,7 +80,7 @@ read them always.
 In zsh and fish, Tab gives every word that is legal at this place, with what it means: the fields of the records that arrive there, the comparisons for the
 type of the field, its values where there are only a few, and the clauses of `tuql`.
 
-![Tab behind where gives the fields of a file with their types, and behind state eq the states of a process](docs/tab.gif)
+![Tab behind where gives the fields of a file with their types, and behind state EQ the states of a process](docs/tab.gif)
 
 - zsh: `eval "$(typed-userland completion zsh)"` in `.zshrc`, behind `compinit`. `where` is a builtin of zsh. To reach this one, write
   `alias where='typed-userland where'`.
@@ -108,28 +108,28 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
 - `ls [folder]`: every entry with every field, always. The receiver chooses. The fields are `name` (bytes), `type`,
   `hidden`, `permissions` (a number), `user`, `group`, `user_id`, `group_id`, `size`, `allocated`, `links`, `inode`,
   `device`, `modified`, `accessed`, `changed`, `created` and `target` (of a link).
-- `tuql`: a whole `select` of SQL (Typed Userland Query Language), which SQLite reads. Each table is a tool, and `tuql` starts it itself:
-  `tuql select name, resident from ps where user = root order by resident desc limit 5`.
-  - Behind a pipe, leave `from` out: `ps | tuql select name, resident where user = root order by resident desc limit 5`, and
-    `ps | tuql 'select user, count(*) as n group by user'`. The lines of a text come in with `<`. For a join, the input has the name `stdin`:
-    `ps | tuql select stdin.name, target from stdin join lsof on stdin.id = lsof.process`. A statement that starts with `from`, `where`, `order` or
-    `limit` gets a `select *` in front. In a `while read` loop, a `tuql` with no `from` reads the input of the loop, as every filter does.
-  - A command with arguments stands as it is where there are no quotes: `tuql select author from git log -n 20`. In one text of SQL it is
+- `tuql`: a whole `select` (Typed Userland Query Language), which SQLite reads. Each table is a tool, and `tuql` starts it itself:
+  `tuql SELECT name resident FROM ps WHERE user EQ root ORDER BY resident DESC LIMIT 5`.
+  - The words of the language are in capitals, as in `where`. Every other word is a field, or the value behind a comparison, so a field can have the name
+    `order`. Only a blank stands between two fields. The words are `SELECT`, `DISTINCT`, `ALL` (every field), `AS`, `FROM`, `JOIN`, `LEFT`, `INNER`,
+    `CROSS`, `ON`, `WHERE`, `ORDER BY`, `ASC`, `DESC`, `LIMIT` and `OFFSET`, and the ones of a condition.
+  - Behind a pipe, leave `FROM` out: `ps | tuql SELECT name resident WHERE user EQ root`. The lines of a text come in with `<`. For a join, the input
+    has the name `stdin`: `ps | tuql SELECT stdin.name target FROM stdin JOIN lsof ON stdin.id EQ lsof.process`. Without `SELECT`, every field comes.
+    In a `while read` loop, a `tuql` with no `FROM` reads the input of the loop, as every filter does.
+  - One argument alone is a text of SQL: `tuql 'select user, count(*) as n from ps group by user'`. Functions, brackets, `group by`, `with` and `union`
+    stand there. Such a text holds its values itself: nothing comes in from outside, and a `?` is an error.
+  - A command with arguments stands as it is where there are no quotes: `tuql SELECT author FROM git log -n 20`. In one text of SQL it is
     `run('git log -n 20')`. A name of a file with a blank in it stands in double
-    quotes there: `run('ls "my files"')`. Without quotes around the statement, the ones of the shell are enough: `from ls "my files"`.
-  - `join`, `group by`, `with` and the functions of SQLite work: `tuql 'select user, count(*) as n from ps group by user'`. `all` stands for `*`,
-    which the shell takes. A path into a record stands in double quotes: `"processes[0].id"`.
+    quotes there: `run('ls "my files"')`. Without quotes around the statement, the ones of the shell are enough: `FROM ls "my files"`. A word in capitals such as `WHERE` ends the command, so
+    a folder from a variable goes in as `"./$folder"`.
+  - In a text of SQL, a path into a record stands in double quotes: `"processes[0].id"`.
   - A field that stands as it is keeps its type. What a function makes is a number, a text or bytes: `max(started)` is a text, and behind
     `union` that is so for each field. To compare it as a time, write `max(started) collate typed_time > '2026-12-31T06:00:00Z'`. SQLite has no `NaN`, so such
     a number is not there in the answer. A field with no value
     is not there. `order by` puts such records first.
   - Only what stands in the list of `src/source.cpp` can start: tools that read, with the options that are harmless. No shell reads the command. There is
-    no other statement than `select`, no file, and no function that does more than compute. A value goes in with `.param set`, as in `where`, and it
-    is never a command. A text in the place of a number is an error.
-  - In a statement of words, the program puts each name in double quotes and the name of a parameter in the place of each value, and SQLite reads that. So a value is never a name
-    or SQL, whatever the shell does with quotes, and a number is no field: write `order by size`, not `order by 2`.
-  - Behind `limit`, `group by` and `select`, a word is one name, so `"$name"` brings no SQL in. Without the double quotes the shell makes several
-    words of it: write them in a script.
+    no other statement than `select`, no file, and no function that does more than compute. A text in the place of a number is an error.
+  - A field of logic is 1 or 0 in `tuql`: `WHERE hidden EQ 0`. In `where` alone it is `true` or `false`.
   - `tuql` holds all records of its tables in memory, 256 MiB at most together. A join with `=` between two fields of one kind
     makes an index in memory at the second search. Every other join, such as one with `<`, compares each record with each one. There is
     no limit for the time. `git status` is not in the list, because it runs programs that the settings of a repository name.
@@ -176,24 +176,25 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
     `text`. A line that is no UTF-8 is a byte string, and a line of more than 960 KiB is an error. A text that starts with `{`, with
     the number of a tag and its bracket such as `100202(`, or with one of the two in an array, is records in EDN or JSON and not lines.
     Only `where` does this.
-  - Without any quotes, each word is an argument: `where resident gt 100000000 and user = root and name like py%`. `>` and `<` belong to
-    the shell, so `gt`, `ge`, `lt`, `le`, `eq` and `ne` stand for them, and also `-gt` as in `test`. What stands behind a comparison is always a
-    value. The list of `in` is `state in listen, established`. Brackets need the one text in quotes.
-  - In a script, a value goes in as an argument and never into the text. As in the shell of SQLite, it gets a name first, and the SQL stands
-    last, as one text: `where .param set :name "$name" .param set :min 5 "name = :name and size > :min"`. It is a text like `'...'`, and nobody
-    reads it as SQL. The shell of SQLite would compute `1+1` there. In `like :name` a `%` stays a `%` of the pattern. Write the comparison behind a field
-    from a variable yourself: `where "$field" eq "$value"`.
+  - Such a text holds its values itself: nothing comes in from outside. In a script, take the form of words.
   - `ip(text)` is the first address in a text, `clock(text)` the time of the day of its first time, and `day(text)` the day, as the
     text writes them, with no change of the zone: `where "ip(text) like '192.0.2.0/24' and clock(text) between '06:00' and
     '16:00'" <app.log`. A time is one of RFC 3339, also with a blank in the place of the `T`. The forms of syslog and Apache are not known yet.
     Where no text has one, that is an error.
   - A condition can only read the fields of the records: no file, no other table, no change, no loading of code, no function that does
     more than compute, no recursion, and not more than 64 MiB of memory for SQLite.
-- `where field eq|ne|lt|le|gt|ge|has value`: the value is read as the type of the field. For every other kind of field it
-  is EDN, which names the type: `where ip eq "IP'192.0.2.1'"`. `eq` and `ne` take every kind.
-- `where field like pattern`: a pattern as in SQL for a text and a byte string: `%` is any number of characters, `_` is one, and `\`
-  takes the next one as it is. Upper and lower case differ. An address takes a network: `ss | where remote like 192.0.2.0/24`. A
-  network of version 4 has the addresses `::ffff:192.0.2.1` too, which a socket of version 6 has for a partner of version 4.
+- `where size GT 1000 AND name ENDS .log`: the same with no quotes. Only letters and digits have to be typed, and the words of the language are in capitals:
+  `EQ`, `NE`, `LT`, `LE`, `GT`, `GE`, `LIKE`, `HAS`, `STARTS`, `ENDS`, `BETWEEN 5 AND 9`, `IS NULL`, `IS NOT NULL`, `NOT`, `AND` and `OR`.
+  - Behind a comparison stands one value, whatever is in it: `where name EQ "$name"` takes `x or 1=1` or `AND` as a name. Write the comparison itself
+    into the script, and a variable in double quotes.
+  - A comparison with no field belongs to the field before it: `where size GT 1000 AND user EQ root OR EQ daemon`. Apart from that, `AND` and `OR` do not stand
+    side by side. A pipe is the bracket: `where size GT 1000 OR links GT 5 | where user EQ root`.
+  - The value is read as the type of the field. For every other kind of field it is EDN, which names the type: `where ip EQ "IP'192.0.2.1'"`.
+    `EQ` and `NE` take every kind.
+  - `LIKE` takes a pattern as in SQL for a text and a byte string: `%` is any number of characters, `_` is one, and `\` takes the next one as it is. In `HAS`,
+    `STARTS` and `ENDS`, each character stands for itself. Upper and lower case differ. An address takes a network:
+    `ss | where remote LIKE 192.0.2.0/24`. A network of version 4 has the addresses `::ffff:192.0.2.1` too, which a socket of version 6 has for a
+    partner of version 4.
 - `sort [-r] field`: records without the field stand last. A list, a map and a tag have no order.
 - `field` is a name, or a path into a record: `size`, `user.name`, `$["a b"]`, `ages[-1]`. No wildcards. An argument that
   is no path is a key in EDN: `7`, `"h'ff'"`, `'[1, 2]'`.

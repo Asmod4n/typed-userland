@@ -1,5 +1,5 @@
 // SQL that a person writes without any quotes, one word for each argument:
-// tuql select name, resident from ps where resident gt 100000000 and user = root
+// tuql SELECT name resident FROM ps WHERE resident GT 100000000 AND user EQ root
 #ifndef TYPED_WORDS_HPP
 #define TYPED_WORDS_HPP
 
@@ -23,12 +23,13 @@ struct sql_with_values {
     std::vector<parameter> values;
 };
 
-/// `.param set :name VALUE`, as often as it is there, and then the SQL as one text, as the shell of SQLite takes it.
-/// There, VALUE is an expression of SQL, and here it is a text. One argument alone is SQL as well. Gives nothing where
-/// the arguments are words.
-[[nodiscard]] std::optional<sql_with_values> sql_in_one_text(std::span<const std::string_view> given);
+/// The pattern of `LIKE` for the value of `HAS`, `STARTS` and `ENDS`, where each character of the value stands for itself.
+[[nodiscard]] std::optional<std::string> pattern_for(std::string_view comparison, std::string_view part);
 
-/// `SELECT` and `select` are one word. `word` is in small letters.
+/// Each of them is in capitals, and none can be the name of a field.
+[[nodiscard]] bool is_a_word_of_the_language(std::string_view word);
+
+/// In one text of SQL, `SELECT` and `select` are one word. `word` is in small letters.
 [[nodiscard]] bool is_the_word(std::string_view given, std::string_view word);
 
 /// Whether a statement of tuql can start with the word. `select *` stands in front of one that starts with
@@ -38,8 +39,8 @@ struct sql_with_values {
 
 enum class words { of_a_statement, of_a_condition };
 
-/// What stands behind a comparison is a value, whatever is in it, and never SQL. Only behind `on` it is a
-/// field. Every other argument is one name or one word.
+/// The words of the language are in capitals. What stands behind a comparison is a value, whatever is in it, and behind `ON`
+/// it is a field. Every other word is a field.
 [[nodiscard]] sql_with_values sql_from_words(std::span<const std::string_view> given, words of);
 
 } // namespace typed

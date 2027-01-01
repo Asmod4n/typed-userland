@@ -501,16 +501,15 @@ class place_in_sql
     /// Says whether the word can stand here.
     [[nodiscard]] bool take(std::string_view word)
     {
-        const bool is_the_first_comparison = std::exchange(is_the_first_, false);
         switch (next_) {
         case part::start:
-            return word == "select" ? goes_to(part::selected) : take_a_clause(word);
+            return word == "SELECT" ? goes_to(part::selected) : take_a_clause(word);
         case part::selected:
             return take_a_selected_field(word);
         case part::behind_a_selected:
-            return word == "as" ? goes_to(part::other_name) : take_a_clause(word);
+            return word == "AS" ? goes_to(part::other_name) : take_a_clause(word) || take_a_selected_field(word);
         case part::other_name:
-            return goes_to(word.ends_with(',') ? part::selected : part::behind_a_selected);
+            return goes_to(part::behind_a_selected);
         case part::table: {
             const source_of_records *const source = source_with(word);
             if (source == nullptr)
@@ -523,39 +522,39 @@ class place_in_sql
             static_cast<void>(take_a_clause(word));
             return true;
         case part::field:
-            is_the_first_ = is_the_first_comparison && word == "not" ? false : is_the_first_comparison;
-            return word == "not" || take_a_field(word, part::comparison);
+            // A test with no field of its own belongs to the field before it.
+            if (word == "NOT") {
+                can_go_on_ = false;
+                return true;
+            }
+            return (can_go_on_ && take_a_comparison(word)) || take_a_field(word, part::comparison);
         case part::comparison:
-            is_the_first_ = is_the_first_comparison;
             return take_a_comparison(word);
         case part::value:
             return goes_to(part::behind_a_condition);
         case part::low:
             return goes_to(part::and_of_between);
         case part::and_of_between:
-            return word == "and" && goes_to(part::value);
-        case part::list:
-            return word.ends_with(',') || goes_to(part::behind_a_condition);
+            return word == "AND" && goes_to(part::value);
         case part::null:
-            return word == "not" || (word == "null" && goes_to(part::behind_a_condition));
+            return word == "NOT" || (word == "NULL" && goes_to(part::behind_a_condition));
         case part::behind_a_condition:
-            if (word == "and" || word == "or")
+            if (word == "AND" || word == "OR") {
+                can_go_on_ = true;
                 return goes_to(part::field);
+            }
             return take_a_clause(word);
-        case part::by_of_a_group:
-            return word == "by" && goes_to(part::group);
         case part::by_of_an_order:
-            return word == "by" && goes_to(part::order);
-        case part::group:
-            return take_one_of_a_list(word, part::behind_a_group);
-        case part::behind_a_group:
-            return take_a_clause(word);
+            return word == "BY" && goes_to(part::order);
         case part::order:
             return take_one_of_a_list(word, part::behind_an_order);
         case part::behind_an_order:
-            if (word == "asc" || word == "desc")
-                return true;
-            return word == "asc," || word == "desc," ? goes_to(part::order) : take_a_clause(word);
+            if (word == "ASC" || word == "DESC")
+                return goes_to(part::behind_a_direction);
+            [[fallthrough]];
+        case part::behind_a_direction:
+            return take_a_clause(word) ||
+                   take_one_of_a_list(word, part::behind_an_order);
         case part::limit:
             return goes_to(part::end);
         case part::end:
@@ -572,15 +571,12 @@ class place_in_sql
         };
         switch (next_) {
         case part::start:
-            add("select", "these fields");
+            add("SELECT", "these fields");
             if (fields_)
                 add_the_clauses(made);
             break;
         case part::selected:
-            if (named_.empty())
-                add("all", "every field");
-            [[fallthrough]];
-        case part::group:
+            add("ALL", "every field");
             if (fields_)
                 add_the_fields(made, *fields_, named_);
             break;
@@ -589,9 +585,11 @@ class place_in_sql
                 add_the_fields(made, *fields_ | std::views::filter(has_an_order) | std::ranges::to<fields>(), named_);
             break;
         case part::behind_a_selected:
-            add("as", "another name");
+            add("AS", "another name");
+            if (fields_)
+                add_the_fields(made, *fields_, named_);
             if (!fields_)
-                add("from", "the tool that gives the records");
+                add("FROM", "the tool that gives the records");
             else
                 add_the_clauses(made);
             break;
@@ -601,43 +599,44 @@ class place_in_sql
                     add(each.name, each.description);
             break;
         case part::behind_a_table:
-        case part::behind_a_group:
             add_the_clauses(made);
             break;
         case part::field:
             if (fields_)
                 add_the_fields(made, *fields_);
-            add("not", "the opposite");
+            add("NOT", "the opposite");
+            if (can_go_on_)
+                add_the_comparisons(made);
             break;
         case part::comparison:
             add_the_comparisons(made);
             break;
         case part::value:
         case part::low:
-        case part::list:
             add_the_values(made);
             break;
         case part::and_of_between:
-            add("and", "the greater value");
+            add("AND", "the greater value");
             break;
         case part::null:
-            add("null", "the record does not have the field");
-            add("not", "the record has the field: is not null");
+            add("NULL", "the record does not have the field");
+            add("NOT", "the record has the field: IS NOT NULL");
             break;
         case part::behind_a_condition:
-            if (is_whole_)
-                break;
-            add("and", "both");
-            add("or", "one of the two");
+            add("AND", "both");
+            add("OR", "one of the two");
             add_the_clauses(made);
             break;
-        case part::by_of_a_group:
         case part::by_of_an_order:
-            add("by", "a field");
+            add("BY", "a field");
             break;
         case part::behind_an_order:
-            add("desc", "the greatest first");
-            add("asc", "the least first");
+            add("DESC", "the greatest first");
+            add("ASC", "the least first");
+            [[fallthrough]];
+        case part::behind_a_direction:
+            if (fields_)
+                add_the_fields(made, *fields_ | std::views::filter(has_an_order) | std::ranges::to<fields>(), named_);
             add_the_clauses(made);
             break;
         case part::other_name:
@@ -669,20 +668,17 @@ class place_in_sql
         value,
         low,
         and_of_between,
-        list,
         null,
         behind_a_condition,
-        by_of_a_group,
-        group,
-        behind_a_group,
         by_of_an_order,
         order,
         behind_an_order,
+        behind_a_direction,
         limit,
         end
     };
     /// The clauses of a statement stand in this order.
-    enum class clause : std::uint8_t { none, from, where, group, order, limit };
+    enum class clause : std::uint8_t { none, from, where, order, limit };
     struct clause_with_a_word {
         clause which;
         std::string_view word;
@@ -690,18 +686,18 @@ class place_in_sql
         part behind;
     };
     static constexpr std::array every_clause{
-        clause_with_a_word{clause::from, "from", "the tool that gives the records", part::table},
-        clause_with_a_word{clause::where, "where", "only the records that fit", part::field},
-        clause_with_a_word{clause::group, "group", "one row for each value: group by", part::by_of_a_group},
-        clause_with_a_word{clause::order, "order", "the order of the rows: order by", part::by_of_an_order},
-        clause_with_a_word{clause::limit, "limit", "the greatest count of rows", part::limit},
+        clause_with_a_word{clause::from, "FROM", "the tool that gives the records", part::table},
+        clause_with_a_word{clause::where, "WHERE", "only the records that fit", part::field},
+        clause_with_a_word{clause::order, "ORDER", "the order of the rows: ORDER BY", part::by_of_an_order},
+        clause_with_a_word{clause::limit, "LIMIT", "the greatest count of rows", part::limit},
     };
 
     bool goes_to(part next)
     {
         has_a_select_ = has_a_select_ || next == part::selected;
         // Two fields of an answer cannot have one name.
-        if (next != part::selected && next != part::group && next != part::order)
+        if (!std::ranges::contains(std::to_array({part::selected, part::behind_a_selected, part::other_name, part::order, part::behind_an_order, part::behind_a_direction}),
+                                  next))
             named_.clear();
         next_ = next;
         return true;
@@ -736,38 +732,30 @@ class place_in_sql
         now_ = *found;
         return goes_to(behind);
     }
-    /// The field can have the comma of a list behind it.
     bool take_one_of_a_list(std::string_view name, part behind)
     {
-        if (!name.ends_with(','))
-            return take_a_field(name, behind);
-        name.remove_suffix(1);
         named_.emplace_back(name);
-        return take_a_field(name, next_);
+        return take_a_field(name, behind);
     }
     /// Where the table comes later, nobody knows the fields yet.
     bool take_a_selected_field(std::string_view word)
     {
-        if (!fields_ || word == "all" || word == "*")
-            return goes_to(word.ends_with(',') ? part::selected : part::behind_a_selected);
+        if (word == "ALL")
+            return goes_to(part::behind_a_table);
+        if (!fields_)
+            return goes_to(part::behind_a_selected);
         return take_one_of_a_list(word, part::behind_a_selected);
     }
 
-    [[nodiscard]] bool can_be_a_part() const
-    {
-        return !is_a_statement_ && is_the_first_ && now_.words.empty() &&
-               (now_.sort == sort_of_value::text || now_.sort == sort_of_value::byte_string);
-    }
     bool take_a_comparison(std::string_view word)
     {
-        if (word == "is")
+        constexpr auto with_one_value =
+            std::to_array<std::string_view>({"EQ", "NE", "LT", "LE", "GT", "GE", "LIKE", "HAS", "STARTS", "ENDS"});
+        if (word == "IS")
             return goes_to(part::null);
-        if (word == "in")
-            return goes_to(part::list);
-        if (word == "between")
+        if (word == "BETWEEN")
             return goes_to(part::low);
-        is_whole_ = word == "has";
-        return (!is_whole_ || can_be_a_part()) && goes_to(part::value);
+        return std::ranges::contains(with_one_value, word) && goes_to(part::value);
     }
     void add_the_comparisons(suggestions &into) const
     {
@@ -775,34 +763,31 @@ class place_in_sql
             into.push_back({std::string{word}, std::string{description}});
         };
         if (now_.sort && *now_.sort != sort_of_value::list) {
-            add("eq", "equal to");
-            add("ne", "not equal to");
+            add("EQ", "equal to");
+            add("NE", "not equal to");
         }
         if (now_.sort == sort_of_value::address)
-            add("like", "in a network such as 192.0.2.0/24");
+            add("LIKE", "in a network such as 192.0.2.0/24");
         if (has_an_order(now_) && now_.words.empty() && now_.sort != sort_of_value::logic) {
-            add("lt", "less than");
-            add("le", "less than or equal to");
-            add("gt", "greater than");
-            add("ge", "greater than or equal to");
-            add("between", "between two values: between 5 and 9");
+            add("LT", "less than");
+            add("LE", "less than or equal to");
+            add("GT", "greater than");
+            add("GE", "greater than or equal to");
+            add("BETWEEN", "between two values: BETWEEN 5 AND 9");
         }
-        if (has_an_order(now_) && now_.sort != sort_of_value::logic)
-            add("in", "one of a list: in a, b, c");
         if (now_.sort == sort_of_value::text || now_.sort == sort_of_value::byte_string) {
-            add("like", "a pattern with % and _");
-            if (can_be_a_part())
-                add("has", "holds this part, and nothing comes behind it");
+            add("LIKE", "a pattern with % and _");
+            add("HAS", "holds this part");
+            add("STARTS", "starts with this part");
+            add("ENDS", "ends with this part");
         }
         if (now_.can_be_absent)
-            add("is", "is null, or is not null");
+            add("IS", "IS NULL, or IS NOT NULL");
     }
     void add_the_values(suggestions &into) const
     {
         for (const std::string_view each : now_.words)
-            // A comma ends a value of `in`.
-            if (next_ != part::list || !each.contains(','))
-                into.push_back({std::string{each}, std::string{now_.name}});
+            into.push_back({std::string{each}, std::string{now_.name}});
         if (now_.sort != sort_of_value::logic)
             return;
         // A statement of SQL has numbers for them.
@@ -815,10 +800,10 @@ class place_in_sql
     part next_;
     clause last_ = clause::none;
     field now_{};
-    bool is_the_first_ = true;
-    bool is_whole_ = false;
+    /// Behind AND and OR.
+    bool can_go_on_ = false;
     bool has_a_select_ = false;
-    /// The fields of the list at the cursor, each with a comma behind it.
+    /// The fields of the list at the cursor.
     std::vector<std::string> named_;
 };
 

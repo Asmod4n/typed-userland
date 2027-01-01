@@ -28,41 +28,41 @@ export TYPED_PIPE=cbor
 raw() { "$bin/show" --raw | sed 's/^55799(\(.*\))$/\1/'; }
 names() { "$bin/show" --raw | grep -oE "\"name\": h?'[^']*'" | sed 's/^"name": //' | tr '\n' ' '; }
 hex() { for n in "$@"; do printf "'%s' " "$n"; done; }
-is "sort by size" "$(hex empty five big)" "$("$bin/ls" "$work/d" | "$bin/where" type eq file | "$bin/where" hidden eq false | "$bin/where" size ne 2 | "$bin/sort" size | names)"
-is "sort -r by size" "$(hex big five)" "$("$bin/ls" "$work/d" | "$bin/where" type eq file | "$bin/where" size gt 4 | "$bin/sort" -r size | names)"
+is "sort by size" "$(hex empty five big)" "$("$bin/ls" "$work/d" | "$bin/where" type EQ file | "$bin/where" hidden EQ false | "$bin/where" size NE 2 | "$bin/sort" size | names)"
+is "sort -r by size" "$(hex big five)" "$("$bin/ls" "$work/d" | "$bin/where" type EQ file | "$bin/where" size GT 4 | "$bin/sort" -r size | names)"
 is "sort: a record without the field stands last" "$(hex link)" "$("$bin/ls" "$work/d" | "$bin/sort" target | names | cut -d' ' -f1 | sed 's/$/ /')"
-is "where name eq" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" name eq five | names)"
-is "where type eq" "$(hex folder)" "$("$bin/ls" "$work/d" | "$bin/where" type eq folder | names)"
-is "where modified lt a day" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" modified lt 2021-01-01 | names)"
-is "ls has the hidden file" "$(hex .hidden)" "$("$bin/ls" "$work/d" | "$bin/where" hidden eq true | names)"
+is "where name eq" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" name EQ five | names)"
+is "where type eq" "$(hex folder)" "$("$bin/ls" "$work/d" | "$bin/where" type EQ folder | names)"
+is "where modified lt a day" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" modified LT 2021-01-01 | names)"
+is "ls has the hidden file" "$(hex .hidden)" "$("$bin/ls" "$work/d" | "$bin/where" hidden EQ true | names)"
 cells() { sed 's/  *$//; s/  */ /g' | tail -n +2; }
 for f in five folder link; do
 	is "ls gives what stat gives: $f" "$(stat -c '%h %i %d %u %g %U %G %s' "$work/d/$f") $(($(stat -c '%b * %B' "$work/d/$f")))" \
-		"$("$bin/ls" "$work/d" | "$bin/where" name eq $f | "$bin/show" links inode device user_id group_id user group size allocated | cells)"
-	is "permissions of $f" "$(stat -c %a "$work/d/$f")" "$(printf %o "$("$bin/ls" "$work/d" | "$bin/where" name eq $f | "$bin/show" permissions | cells)")"
+		"$("$bin/ls" "$work/d" | "$bin/where" name EQ $f | "$bin/show" links inode device user_id group_id user group size allocated | cells)"
+	is "permissions of $f" "$(stat -c %a "$work/d/$f")" "$(printf %o "$("$bin/ls" "$work/d" | "$bin/where" name EQ $f | "$bin/show" permissions | cells)")"
 	is "times of $f" "$(TZ=UTC stat -c '%x %y %z' "$work/d/$f" | sed -E 's/\.[0-9]+ .0000//g; s/([0-9]) ([0-9]{2}:[0-9:]+)/\1T\2Z/g')" \
-		"$("$bin/ls" "$work/d" | "$bin/where" name eq $f | "$bin/show" accessed modified changed | cells)"
+		"$("$bin/ls" "$work/d" | "$bin/where" name EQ $f | "$bin/show" accessed modified changed | cells)"
 done
-is "the target of a link" nowhere "$("$bin/ls" "$work/d" | "$bin/where" type eq link | "$bin/show" target | cells)"
+is "the target of a link" nowhere "$("$bin/ls" "$work/d" | "$bin/where" type EQ link | "$bin/show" target | cells)"
 is "show of every field has every entry" 7 "$("$bin/ls" "$work/d" | "$bin/show" --all | cells | wc -l)"
 is "with the switch: an option gives the original" "$(/usr/bin/ls -l "$work/d" | awk '{print $NF}')" "$("$bin/ls" -l "$work/d" | awk '{print $NF}')"
 is "with the switch: options in a script" "$(/usr/bin/id -u) 3" "$("$bin/id" -u) $(printf 'b\na\nc\n' | "$bin/sort" -u | "$bin/wc" -l | tr -d ' ')"
 is "show writes no escape character" 0 "$("$bin/ls" "$work/d" | "$bin/show" --all | tr -dc '\033' | wc -c)"
-is "no input and no record is the tag with undefined" "d9d9f7f7 d9d9f7f7" "$("$bin/where" size gt 1 </dev/null | od -An -tx1 | tr -d ' \n') $("$bin/sort" size </dev/null | od -An -tx1 | tr -d ' \n')"
+is "no input and no record is the tag with undefined" "d9d9f7f7 d9d9f7f7" "$("$bin/where" size GT 1 </dev/null | od -An -tx1 | tr -d ' \n') $("$bin/sort" size </dev/null | od -An -tx1 | tr -d ' \n')"
 
 "$bin/ls" "$work/d" | cat >"$work/seq"
 fault() { name=$1; shift; "$@" >/dev/null 2>"$work/err"; is "$name" 2 $?; cat "$work/err"; }
 size=$(wc -c <"$work/seq")
 head -c $((size - 1)) "$work/seq" >"$work/cut"
-fault "an input that is cut" "$bin/where" size gt 1 <"$work/cut"
+fault "an input that is cut" "$bin/where" size GT 1 <"$work/cut"
 fault "an input that is text" "$bin/sort" size <"$0"
-fault "a field that no record has" "$bin/where" sise gt 1 <"$work/seq"
-fault "a value of the wrong type" "$bin/where" size gt big <"$work/seq"
+fault "a field that no record has" "$bin/where" sise GT 1 <"$work/seq"
+fault "a value of the wrong type" "$bin/where" size GT big <"$work/seq"
 fault "sort: a field that no record has" "$bin/sort" sise <"$work/seq"
 printf '\273\377\377\377\377\377\377\377\377' >"$work/huge"
 fault "a count that no memory holds" "$bin/show" --all <"$work/huge"
 printf '\242\141a\001\141a\002' >"$work/twice"
-is "a key that stands twice: the first counts in every tool" "1 1" "$("$bin/show" <"$work/twice" | cells | cut -d' ' -f1) $("$bin/where" a eq 1 <"$work/twice" | "$bin/show" a | cells)"
+is "a key that stands twice: the first counts in every tool" "1 1" "$("$bin/show" <"$work/twice" | cells | cut -d' ' -f1) $("$bin/where" a EQ 1 <"$work/twice" | "$bin/show" a | cells)"
 fault "show: a field that no record has" "$bin/show" name sise <"$work/seq"
 printf '\241\141a\001\241\141a\141b' >"$work/mixed"
 fault "sort: two types in one field" "$bin/sort" a <"$work/mixed"
@@ -72,15 +72,15 @@ refuses "an unknown format" env TYPED_PIPE=json "$bin/ls"
 # {"user": {"name": "ann", "ages": [3, 40]}} and the same with "bob" and [5, 20]
 printf '\241\144user\242\144name\143ann\144ages\202\003\030\050' >"$work/ann"
 printf '\241\144user\242\144name\143bob\144ages\202\005\024' >"$work/bob"
-is "where: a path into a map" "$("$bin/show" --raw <"$work/bob")" "$(cat "$work/ann" "$work/bob" | "$bin/where" user.name eq bob | "$bin/show" --raw)"
+is "where: a path into a map" "$("$bin/show" --raw <"$work/bob")" "$(cat "$work/ann" "$work/bob" | "$bin/where" user.name EQ bob | "$bin/show" --raw)"
 is "sort: a path into an array" "$(cat "$work/bob" "$work/ann" | "$bin/show" --raw)" "$(cat "$work/ann" "$work/bob" | "$bin/sort" '$.user.ages[-1]' | "$bin/show" --raw)"
-fault "a path that names a map" "$bin/where" user eq bob <"$work/ann"
+fault "a path that names a map" "$bin/where" user EQ bob <"$work/ann"
 fault "a text that is no path" "$bin/where" 'user..name' eq bob <"$work/ann"
 fault "a wildcard" "$bin/sort" 'user.ages[*]' <"$work/ann"
 printf '\001' >"$work/number"
-fault "an item that is no record" "$bin/where" size gt 1 <"$work/number"
+fault "an item that is no record" "$bin/where" size GT 1 <"$work/number"
 
-is "where passes a record before the input ends" "$(hex five)" "$({ "$bin/ls" "$work/d"; sleep 0.6; } | "$bin/where" name eq five | { timeout 0.3 head -c 20 | wc -c >"$work/early"; cat >/dev/null; }; [ "$(cat "$work/early")" -gt 0 ] && hex five)"
+is "where passes a record before the input ends" "$(hex five)" "$({ "$bin/ls" "$work/d"; sleep 0.6; } | "$bin/where" name EQ five | { timeout 0.3 head -c 20 | wc -c >"$work/early"; cat >/dev/null; }; [ "$(cat "$work/early")" -gt 0 ] && hex five)"
 
 # The same facts from the GNU tool and from the typed tool
 mkdir -p "$work/tree/a/b" "$work/tree/c"; head -c 9000 /dev/urandom >"$work/tree/a/b/one"; ln "$work/tree/a/b/one" "$work/tree/c/again"; head -c 5000 /dev/urandom >"$work/tree/c/two"
@@ -88,12 +88,12 @@ is "find: every file" "$(cd "$work" && /usr/bin/find tree | sort)" "$(cd "$work"
 is "du: allocated" "$(/usr/bin/du -B1 "$work/tree" | awk '{print $1}' | tail -1)" "$("$bin/du" "$work/tree" | "$bin/tail" -n 1 | "$bin/show" allocated | cells)"
 is "du: size" "$(/usr/bin/du -b "$work/tree" | awk '{print $1}' | tail -1)" "$("$bin/du" "$work/tree" | "$bin/tail" -n 1 | "$bin/show" size | cells)"
 theirs=$(/usr/bin/df -B1 --output=source,fstype,size,pcent,itotal,ipcent,target / | tail -1 | tr -d % | sed 's/  */ /g')
-is "df: the root as df gives it" "$theirs" "$("$bin/df" | "$bin/where" target eq / | "$bin/tail" -n 1 | "$bin/show" source type size used_percent inodes inodes_used_percent target | cells)"
-is "df: the size of the root" "$(/usr/bin/df -B1 --output=size / | tail -1 | tr -d ' ')" "$("$bin/df" | "$bin/where" target eq / | "$bin/tail" -n 1 | "$bin/show" size | cells)"
+is "df: the root as df gives it" "$theirs" "$("$bin/df" | "$bin/where" target EQ / | "$bin/tail" -n 1 | "$bin/show" source type size used_percent inodes inodes_used_percent target | cells)"
+is "df: the size of the root" "$(/usr/bin/df -B1 --output=size / | tail -1 | tr -d ' ')" "$("$bin/df" | "$bin/where" target EQ / | "$bin/tail" -n 1 | "$bin/show" size | cells)"
 is "id: the groups" "$(/usr/bin/id -G | tr ' ' '\n' | sort -n)" "$("$bin/id" | "$bin/show" group_id | cells | sort -n)"
 is "uname" "$(/usr/bin/uname -snrm)" "$("$bin/uname" | "$bin/show" system node release machine | cells)"
 is "env: the count" "$(/usr/bin/env -0 | tr -dc '\000' | wc -c)" "$("$bin/env" | "$bin/wc" | "$bin/show" records | cells)"
-is "env: a value" "a = b" "$(X='a = b' "$bin/env" | "$bin/where" name eq X | "$bin/show" value | cells)"
+is "env: a value" "a = b" "$(X='a = b' "$bin/env" | "$bin/where" name EQ X | "$bin/show" value | cells)"
 is "env with a program is the original" yes "$("$bin/env" A=1 echo yes)"
 printf 'one two\n  three\tfour\n\nlast' >"$work/text"
 is "wc of a file" "$(/usr/bin/wc "$work/text" | awk '{print $1, $2, $3}')" "$("$bin/wc" "$work/text" | "$bin/show" lines words bytes | cells)"
@@ -108,9 +108,9 @@ is "tac twice is the same" "$(od -An -tx1 "$work/sorted")" "$("$bin/tac" <"$work
 is "shuf keeps every record" "$(names <"$work/sorted" | tr ' ' '\n' | sort)" "$("$bin/shuf" <"$work/sorted" | names | tr ' ' '\n' | sort)"
 is "uniq by a field" "file folder link" "$("$bin/ls" "$work/d" | "$bin/sort" type | "$bin/uniq" type | "$bin/show" type | cells | tr '\n' ' ' | sed 's/ $//')"
 is "uniq of whole records" 7 "$(cat "$work/seq" "$work/seq" | "$bin/sort" inode | "$bin/uniq" | "$bin/wc" | "$bin/show" records | cells)"
-is "cut" '{"size": 5, "user": "root"}' "$("$bin/ls" "$work/d" | "$bin/where" name eq five | "$bin/cut" size user | raw)"
-is "where has" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" name has iv | names)"
-fault "where has on a number" "$bin/where" size has 5 <"$work/seq"
+is "cut" '{"size": 5, "user": "root"}' "$("$bin/ls" "$work/d" | "$bin/where" name EQ five | "$bin/cut" size user | raw)"
+is "where has" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" name HAS iv | names)"
+fault "where has on a number" "$bin/where" size HAS 5 <"$work/seq"
 printf 'name       size\nLICENSE    11358\nREADME.md  6476\n' >"$work/table"
 for t in head tail tac wc uniq shuf show; do fault "text is no input for $t" "$bin/$t" <"$work/table"; done
 fault "head: no count" "$bin/head" -n x <"$work/seq"
@@ -131,7 +131,7 @@ is "a comment and an address in EDN" 1 "$(printf '# mine\n{"ip": IP%s} / home /\
 printf '{"n": 1}\n{"n": ' >"$work/cut.json"; fault "a text that is cut" "$bin/show" n <"$work/cut.json"
 is "elements that are no maps" '$ 1 [2, 3] x ' "$(printf '[1, [2, 3], "x"]' | "$bin/show" | sed 's/  *$//' | tr '\n' ' ')"
 is "the records before a fault come" "1" "$("$bin/head" -n 1 <"$work/cut.json" | "$bin/show" n | cells)"
-{ printf '{"n": 1}\n{"n"'; sleep 0.6; printf ': 2}\n'; } | "$bin/where" n ge 1 | { timeout 0.3 head -c 7 >"$work/early"; cat >"$work/later"; }
+{ printf '{"n": 1}\n{"n"'; sleep 0.6; printf ': 2}\n'; } | "$bin/where" n GE 1 | { timeout 0.3 head -c 7 >"$work/early"; cat >"$work/later"; }
 is "where passes a line of JSON before the input ends" "7 2" "$(wc -c <"$work/early" | tr -d ' ') $(cat "$work/early" "$work/later" | "$bin/wc" | "$bin/show" records | cells)"
 is "a text in small blocks" "$("$bin/show" --raw <"$work/lines.json")" "$({ printf '{"n'; sleep 0.1; printf '": 1}\n\n{"n": '; sleep 0.1; printf '3}\n{"n": 2'; sleep 0.1; printf '}'; } | "$bin/show" --raw)"
 { printf '{"n": "'; head -c 5000000 /dev/zero | tr '\0' a; printf '"}'; } >"$work/long.json"; fault "an item of text that is too long" "$bin/show" n <"$work/long.json"
@@ -154,9 +154,9 @@ any() { "$bin/head" -n 9 <"$work/any.edn" | "$@"; }
 is "show --all with every kind" "2 9" "$(any "$bin/show" --all | cells | wc -l) $(any "$bin/show" --all | head -n 1 | sed 's/   */\n/g' | grep -c .)"
 is "a field for each kind of key" "seven true 1001({1: \"y\"}) 5.5" "$(any "$bin/show" 7 "h'ff'" '[1, 2]' '"a b"' | cells | head -n 1)"
 is "a value of each kind" "IP'192.0.2.1' [1, [2, \"x\"]] undefined 36893488147419103232" "$(any "$bin/show" ip l u b | cells | head -n 1)"
-is "where with an address" "1" "$(any "$bin/where" ip eq "IP'192.0.2.1'" | "$bin/wc" | "$bin/show" records | cells)"
-is "where ne with a list" "IP'192.0.2.1'" "$(any "$bin/where" l ne '[]' | "$bin/show" ip | cells)"
-is "where with a key that is a number" "IP'192.0.2.2'" "$(any "$bin/where" -1 eq minus | "$bin/show" ip | cells)"
+is "where with an address" "1" "$(any "$bin/where" ip EQ "IP'192.0.2.1'" | "$bin/wc" | "$bin/show" records | cells)"
+is "where ne with a list" "IP'192.0.2.1'" "$(any "$bin/where" l NE '[]' | "$bin/show" ip | cells)"
+is "where with a key that is a number" "IP'192.0.2.2'" "$(any "$bin/where" -1 EQ minus | "$bin/show" ip | cells)"
 is "cut keeps the kinds and the order" '{"u": undefined, 7: "seven", "ip": IP'"'192.0.2.1'"'}' "$(any "$bin/cut" u 7 ip | raw | head -n 1)"
 is "uniq by a list" 2 "$(any "$bin/uniq" l | "$bin/wc" | "$bin/show" records | cells)"
 is "tac and tail with items that are no maps" '"x" [2, 3] ' "$(printf '1 [2, 3] "x"' | "$bin/tail" -n 2 | "$bin/tac" | raw | tr '\n' ' ')"
@@ -222,37 +222,22 @@ fault "log: no text has an address" "$bin/where" "ip(s) = '1.2.3.4'" <<'END'
 {"s": "nothing"}
 END
 arg() { "$bin/where" "$@" <"$work/sql.edn" | "$bin/show" size | cells | tr '\n' ' '; }
-is "sql: arguments" "5 " "$(arg .param set :name five .param set :most 6 "name = :name and size < :most")"
-is "sql: an argument is never SQL" "" "$(arg .param set :n "five' or '1' = '1" "name = :n")"
-is "sql: an argument for a fraction" "5 " "$(arg .param set :f 0.7 "f > :f")"
-is "sql: an argument with the name of a comparison" "" "$(arg .param set :n eq .param set :x z "name = :n and tx = :x")"
-is "sql: one argument in two places, and a value in EDN between them" "5 " "$(arg .param set :n five "name = :n and ip = IP'192.0.2.5' and (size = 1 or name = :n)")"
-is "sql: an argument is no expression, as it is in the shell of SQLite" "" "$(arg .param set :n "'fi' || 've'" "name = :n")"
-is "sql: an argument that looks like a setting" "" "$(arg .param set :n .param .param set :x :n "name = :n or name = :x")"
-is "sql: arguments beside EDN" "5 " "$(arg .param set :n five .param set :s 5 "ip = IP'192.0.2.5' and name = :n and ip like IP'192.0.2.0/24' and size = :s")"
 is "sql: a ? in a text" "" "$(arg "name = 'what?'")"
 for f in "f = '1.5'" "f > '1.4' and f < '1.6'"; do is "sql: $f" "5 " "$(arg "$f")"; done
 is "sql: a word of SQL is no other spelling" 1 "$(printf '{"a": 1, "A": 2, "N": 3}' | "$bin/where" "a = 1 AND 'N' = 'N'" 2>/dev/null | "$bin/wc" | "$bin/show" records | cells)"
-fault "sql: an argument too few" "$bin/where" .param set :n five "name = :n and size = :s" <"$work/sql.edn"
-fault "sql: an argument too many" "$bin/where" .param set :n five .param set :s 6 "name = :n" <"$work/sql.edn"
-fault "sql: an argument with two values" "$bin/where" .param set :n five .param set :n six "name = :n" <"$work/sql.edn"
-fault "sql: a setting with no SQL" "$bin/where" .param set :n "size > 5" <"$work/sql.edn"
-fault "sql: a setting with no name" "$bin/where" .param eq x <"$work/sql.edn"
-fault "sql: a setting alone" "$bin/where" .param <"$work/sql.edn"
-fault "sql: two texts of SQL" "$bin/where" .param set :n five "name = :n" "size > 5" <"$work/sql.edn"
-fault "sql: a name that SQLite reads further" "$bin/where" .param set :n five "name = :n(size)" <"$work/sql.edn"
-fault "sql: a value with no name" "$bin/where" "size > ?" 4 <"$work/sql.edn"
-fault "sql: three words with a value with no name" "$bin/where" "size>?" eq 4 <"$work/sql.edn"
-for f in '1=1 or size' "1=1 or name = 'x' --" '(size' .param '? = ? or 1=1' '1=1 or ?' ':n'; do
-	fault "sql: no SQL in the place of a field: $f" "$bin/where" "$f" eq 5 <"$work/sql.edn"
-	fault "sql: no SQL in the place of a field: $f and" "$bin/where" "$f" and size gt 0 <"$work/sql.edn"
+for wrong in "size > :s" "size > :0" 'size > $s' "size > @s" "size > ?"; do fault "sql: a text holds its values: $wrong" "$bin/where" "$wrong" <"$work/sql.edn"; done
+fault "sql: a value behind a text" "$bin/where" "size > ?" 4 <"$work/sql.edn"
+fault "sql: two texts of SQL" "$bin/where" "name = 'five'" "size > 5" <"$work/sql.edn"
+for f in '1=1 or size' "1=1 or name = 'x' --" '(size' '? = ? or 1=1' '1=1 or ?' ':n'; do
+	fault "sql: no SQL in the place of a field: $f" "$bin/where" "$f" EQ 5 <"$work/sql.edn"
+	fault "sql: no SQL in the place of a field: $f and" "$bin/where" "$f" AND size GT 0 <"$work/sql.edn"
 	fault "sql: no SQL in the place of a field: $f isnull" "$bin/where" "$f" isnull <"$work/sql.edn"
 done
 for wrong in "fts3_tokenizer('a')" "length(zeroblob(900000000)) > 5" "sqlite_version() > '3'" "randomblob(5) = 1" "name = ?1" "f in (1, 2, 3)" \
 	"ip = IP'192.0.2.0/24'" "ip = [1]" "ip = {\"a\": 1}" "ip = '[1]'" "IP'192.0.2.5' in (ip, ip)" "+size > h'35'" "date(name) = DT'2026-12-17T05:00:00Z'" "IP'1.2.3.4' = IP'1.2.3.4'" \
 	"coalesce(ip, IP'1.2.3.4') = 'x'" "opt in (IP'192.0.2.9', IP'192.0.2.8', IP'192.0.2.7')" "size in (with recursive c(x) as (select 1 union all select x + 1 from c) select x from c)"; do sql_fault "$wrong"; done
 fault "a day that nanoseconds cannot count" "$bin/where" "modified < '9999-12-31'" <"$work/seq"
-fault "a day that nanoseconds cannot count, with three words" "$bin/where" modified gt 1600-01-01 <"$work/seq"
+fault "a day that nanoseconds cannot count, with three words" "$bin/where" modified GT 1600-01-01 <"$work/seq"
 cat >"$work/values.edn" <<'EDN'
 {"n": 1, "ip": IP'192.0.2.5', "d": h'ff01', "l": [1, [2, "]"]], "t": DT'2026-12-17T05:00:00Z', "m": {"b": 2, "a": 1}, "s": "it's", "w": "192.0.2.5", "z": h'', "o": "ann"}
 {"n": 2, "ip": IP'2001:db8::1', "d": h'00', "l": [], "t": 0("2026-12-18T05:00:00+01:00"), "m": {}, "s": "h'ff01'", "w": "x", "z": h'41', "o": h'616e6e'}
@@ -285,10 +270,10 @@ is "sql: a secret is NULL" "'/x' null" "$(MYSQL_PWD=hunter2 FOR_THE_TEST=/x "$bi
 is "sql: datetime()" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" "modified = datetime('2020-05-06 07:08:09')" | names)"
 printf '{"n": 1, "t": 0("2026-12-17T05:10:00.5+01:00")} {"n": 2, "t": 1(1797000000)}' >"$work/times"
 is "sql: a time with an offset" 1 "$("$bin/where" "time(t) = '04:10:00' and t = '2026-12-17T04:10:00.5Z'" <"$work/times" | "$bin/show" n | cells)"
-is "where eq with an address as it is written" 1 "$(printf "{\"a\": IP'192.0.2.1'}" | "$bin/where" a eq 192.0.2.1 | "$bin/wc" | "$bin/show" records | cells)"
+is "where eq with an address as it is written" 1 "$(printf "{\"a\": IP'192.0.2.1'}" | "$bin/where" a EQ 192.0.2.1 | "$bin/wc" | "$bin/show" records | cells)"
 printf '{"a": 1}\n{"a": "x"}\n' >"$work/kinds"
 fault "sql: a field of two kinds" "$bin/where" "a = 1" <"$work/kinds"
-fault "where with two words" "$bin/where" size gt <"$work/sql.edn"
+fault "where with two words" "$bin/where" size GT <"$work/sql.edn"
 is "sql: a day and a range of the clock" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" "date(modified) = '2020-05-06' and time(modified) between '07:00' and '07:15'" | names)"
 is "sql: a time" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" "modified < '2021-01-01'" | names)"
 is "sql: the exact second" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" "modified = '2020-05-06T07:08:09Z'" | names)"
@@ -297,9 +282,9 @@ is "sql: no input" "d9d9f7f7" "$("$bin/where" "size > 1" </dev/null | od -An -tx
 fault "sql: an input that is cut" "$bin/where" "size > 1" <"$work/cut"
 is "sql: a record passes before the input ends" yes "$({ "$bin/ls" "$work/d"; sleep 0.6; } | "$bin/where" "name = 'five'" | { timeout 0.3 head -c 20 | wc -c >"$work/early"; cat >/dev/null; }; [ "$(cat "$work/early")" -gt 0 ] && echo yes)"
 unset TYPED_PIPE
-is "one switch at the start of the line" "big five empty " "$(TYPED_PIPE=cbor "$bin/ls" "$work/d" | "$bin/where" type eq file | "$bin/where" hidden eq false | "$bin/where" size ne 2 | "$bin/sort" -r size | "$bin/head" -n 3 | "$bin/show" name | cells | tr '\n' ' ')"
-is "no match and then a field" "" "$(TYPED_PIPE=cbor "$bin/ls" "$work/d" | "$bin/where" size gt 999999999 | "$bin/sort" size | "$bin/uniq" type | "$bin/show" 2>&1)"
-is "no match and then a count" 0 "$(TYPED_PIPE=cbor "$bin/ls" "$work/d" | "$bin/where" size gt 999999999 | "$bin/wc" | "$bin/show" records | cells)"
+is "one switch at the start of the line" "big five empty " "$(TYPED_PIPE=cbor "$bin/ls" "$work/d" | "$bin/where" type EQ file | "$bin/where" hidden EQ false | "$bin/where" size NE 2 | "$bin/sort" -r size | "$bin/head" -n 3 | "$bin/show" name | cells | tr '\n' ' ')"
+is "no match and then a field" "" "$(TYPED_PIPE=cbor "$bin/ls" "$work/d" | "$bin/where" size GT 999999999 | "$bin/sort" size | "$bin/uniq" type | "$bin/show" 2>&1)"
+is "no match and then a count" 0 "$(TYPED_PIPE=cbor "$bin/ls" "$work/d" | "$bin/where" size GT 999999999 | "$bin/wc" | "$bin/show" records | cells)"
 mkdir "$work/nothing"
 is "an empty folder" "d9d9f7f7" "$(TYPED_PIPE=cbor "$bin/ls" "$work/nothing" | od -An -tx1 | tr -d ' \n')"
 is "nothing before something" 7 "$({ TYPED_PIPE=cbor "$bin/ls" "$work/nothing" | cat; cat "$work/seq"; } | "$bin/wc" | "$bin/show" records | cells)"
@@ -324,23 +309,23 @@ export TYPED_PIPE=cbor
 on_a_terminal() { script -qec "$1" /dev/null </dev/null | tr -d '\r'; }
 is "terminal: without the switch ls is as always" "$(on_a_terminal "/usr/bin/ls -la --color=auto $work/d")" "$(on_a_terminal "env -u TYPED_PIPE $bin/ls -la --color=auto $work/d")"
 is "terminal: a source gives EDN" "$("$bin/ls" "$work/d" | "$bin/show" --raw)" "$(on_a_terminal "$bin/ls $work/d")"
-is "terminal: the end of a pipe gives EDN, without a switch of its own" "$("$bin/ls" "$work/d" | "$bin/where" name eq five | "$bin/show" --raw)" "$(on_a_terminal "$bin/ls $work/d | env -u TYPED_PIPE $bin/head -n 99 | $bin/where name eq five")"
+is "terminal: the end of a pipe gives EDN, without a switch of its own" "$("$bin/ls" "$work/d" | "$bin/where" name EQ five | "$bin/show" --raw)" "$(on_a_terminal "$bin/ls $work/d | env -u TYPED_PIPE $bin/head -n 99 | $bin/where name EQ five")"
 is "terminal: no control character comes through" 0 "$(on_a_terminal "$bin/ls $work/d" | LC_ALL=C tr -d '\n\040-\176' | wc -c)"
 
 # ps against the ps of the system, with a process that stands still
 cp /usr/bin/sleep "$work/a) R 1 (b"
 "$work/a) R 1 (b" 60 & still=$!
 sleep 0.1; kill -STOP $still
-one() { "$bin/ps" | "$bin/where" id eq $still | "$bin/show" "$@" | cells; }
+one() { "$bin/ps" | "$bin/where" id EQ $still | "$bin/show" "$@" | cells; }
 theirs() { /usr/bin/ps -o "$1" -p $still | tail -n 1 | sed 's/^ *//; s/ *$//; s/  */ /g'; }
 is "ps: numbers and names" "$(theirs pid=,ppid=,user=,uid=,sid=,pgid=,nlwp=,ni=,vsz=)" "$(one id parent user user_id session process_group threads nice virtual_size | awk '{$9 /= 1024; print}')"
 is "ps: a name with brackets" "a) R 1 (b stopped" "$(one name state)"
 is "ps: the arguments are a list" "['$work/a) R 1 (b', '60']" "$(one arguments)"
 their_start=$(date -d "$(theirs lstart=)" +%s); our_start=$(date -d "$(one started)" +%s)
 is "ps: the start, to one second" yes "$([ $((their_start - our_start)) -le 1 ] && [ $((our_start - their_start)) -le 1 ] && echo yes)"
-is "ps: every process" yes "$([ "$("$bin/ps" | "$bin/where" id eq 1 | "$bin/wc" | "$bin/show" records | cells)" = 1 ] && [ "$("$bin/ps" | "$bin/wc" | "$bin/show" records | cells)" -gt 3 ] && echo yes)"
+is "ps: every process" yes "$([ "$("$bin/ps" | "$bin/where" id EQ 1 | "$bin/wc" | "$bin/show" records | cells)" = 1 ] && [ "$("$bin/ps" | "$bin/wc" | "$bin/show" records | cells)" -gt 3 ] && echo yes)"
 is "ps: with arguments it is the original" "$(/usr/bin/ps -o pid= -p $still)" "$("$bin/ps" -o pid= -p $still)"
-is "ps: the terminal" "$(on_a_terminal "/usr/bin/ps -o tty= -p \$\$; true" | tr -d ' ' | sed 's/[0-9]*$//')" "$(on_a_terminal "$bin/ps | $bin/where id eq \$\$ | $bin/show terminal" | cells | sed 's/[0-9]*$//')"
+is "ps: the terminal" "$(on_a_terminal "/usr/bin/ps -o tty= -p \$\$; true" | tr -d ' ' | sed 's/[0-9]*$//')" "$(on_a_terminal "$bin/ps | $bin/where id EQ \$\$ | $bin/show terminal" | cells | sed 's/[0-9]*$//')"
 kill -KILL $still
 
 # Secrets
@@ -348,7 +333,7 @@ tag=1397048146
 ps_of() { # runs a program with this name and these arguments, and gives its arguments as ps has them
 	name=$1; shift; printf '#!/bin/sh\nsleep 60 & echo $! >"%s"; wait\n' "$work/child" >"$work/$name"; chmod +x "$work/$name"
 	"$work/$name" "$@" & asked=$!; sleep 0.1
-	"$bin/ps" $show_secrets | "$bin/where" id eq $asked | "$bin/show" arguments | cells | sed "s|.*/$name'||; s/]\$//; s/^, //"
+	"$bin/ps" $show_secrets | "$bin/where" id EQ $asked | "$bin/show" arguments | cells | sed "s|.*/$name'||; s/]\$//; s/^, //"
 	kill -KILL $asked "$(cat "$work/child")"; wait $asked 2>/dev/null
 }
 show_secrets=
@@ -363,7 +348,7 @@ is "a variable before a program" "['PGPASSWORD=', $tag(null)], 'psql'" "$(ps_of 
 is "a URL is shown as it is" "'clone', 'https://bob:word@example.com/?token=1', '--url=https://bob:#1@h'" "$(ps_of git clone 'https://bob:word@example.com/?token=1' '--url=https://bob:#1@h')"
 show_secrets=--secrets
 is "ps --secrets" "'-u', $tag(h'626f623a68756e74657232')" "$(ps_of curl -u bob:hunter2)"
-value_of() { "$bin/env" $show_secrets | "$bin/where" name eq "$1" | "$bin/show" value | cells; }
+value_of() { "$bin/env" $show_secrets | "$bin/where" name EQ "$1" | "$bin/show" value | cells; }
 show_secrets=
 export MYSQL_PWD=hunter2 SOME_API_KEY=hunter2 DATABASE_URL=postgres://bob:word@db/shop EDITOR=vi
 is "env: the list, the name, and a URL as it is" "$tag(null) $tag(null) postgres://bob:word@db/shop vi" "$(value_of MYSQL_PWD) $(value_of SOME_API_KEY) $(value_of DATABASE_URL) $(value_of EDITOR)"
@@ -384,7 +369,7 @@ is "no name of a file runs" no "$([ -e pwned ] && echo yes || echo no)"
 is "a field that is not there is an empty value" "1||2|x|" "$(printf '{"a": 1} {"a": 2, "b": "x"}' | "$bin/values" a b | tr '\0' '|')"
 is "a list, a time and a zero in a text" "[1, {\"a\": 2}]|2020-05-06T07:08:09.000000000Z|\"\\u0000x\"|" "$(printf '{"l": [1, {"a": 2}], "t": DT%s, "z": "\\u0000x"}' "'2020-05-06T07:08:09Z'" | "$bin/values" l t z | tr '\0' '|')"
 is "values: an address as a program takes it" "192.0.2.1|192.0.2.0/24|2001:db8::1|" "$(printf '{"a": IP%s, "n": IP%s, "s": IP%s}' "'192.0.2.1'" "'192.0.2.0/24'" "'2001:db8::1'" | "$bin/values" a n s | tr '\0' '|')"
-is "a time with tag 1 has an order" 2 "$(printf '{"n": 1, "t": DT%s} {"n": 2, "t": DT%s} {"n": 3, "t": 1(9223372036854775807)}' "'2020-05-06T07:08:09Z'" "'2022-05-06T07:08:09Z'" | "$bin/where" t gt 2021-01-01T00:00:00Z | "$bin/values" n | tr -d '\0')"
+is "a time with tag 1 has an order" 2 "$(printf '{"n": 1, "t": DT%s} {"n": 2, "t": DT%s} {"n": 3, "t": 1(9223372036854775807)}' "'2020-05-06T07:08:09Z'" "'2022-05-06T07:08:09Z'" | "$bin/where" t GT 2021-01-01T00:00:00Z | "$bin/values" n | tr -d '\0')"
 fault "values: a field that no record has" "$bin/values" sise <"$work/seq"
 is "values on a terminal cannot steer it" 0 "$(on_a_terminal "$bin/ls $work/d | $bin/values name" | LC_ALL=C tr -d '\n\040-\176' | wc -c)"
 
@@ -399,23 +384,23 @@ several=$!
 sh -c 'while :; do :; done' &
 busy=$!
 sleep 1
-is "ps: the threads of a process" "$(ls "/proc/$several/task" | sort | tr '\n' ' ')" "$("$bin/ps" | "$bin/where" id eq $several | "$bin/show" --raw | sed 's/.*"thread_list": \[//' | grep -oE '"id": [0-9]+' | grep -oE '[0-9]+' | head -4 | sort | tr '\n' ' ')"
-is "ps: one thread is in the list too" $busy "$("$bin/ps" | "$bin/where" id eq $busy | "$bin/values" 'thread_list[0].id' | tr -d '\0')"
-is "top: a process that never waits" yes "$("$bin/top" | "$bin/where" id eq $busy | "$bin/where" cpu_percent gt 20.0 | "$bin/values" id | grep -q . && echo yes)"
-is "top: a process that waits" 0 "$("$bin/top" | "$bin/where" id eq $several | "$bin/values" cpu_percent | tr -d '\0')"
+is "ps: the threads of a process" "$(ls "/proc/$several/task" | sort | tr '\n' ' ')" "$("$bin/ps" | "$bin/where" id EQ $several | "$bin/show" --raw | sed 's/.*"thread_list": \[//' | grep -oE '"id": [0-9]+' | grep -oE '[0-9]+' | head -4 | sort | tr '\n' ' ')"
+is "ps: one thread is in the list too" $busy "$("$bin/ps" | "$bin/where" id EQ $busy | "$bin/values" 'thread_list[0].id' | tr -d '\0')"
+is "top: a process that never waits" yes "$("$bin/top" | "$bin/where" id EQ $busy | "$bin/where" cpu_percent GT 20.0 | "$bin/values" id | grep -q . && echo yes)"
+is "top: a process that waits" 0 "$("$bin/top" | "$bin/where" id EQ $several | "$bin/values" cpu_percent | tr -d '\0')"
 is "top with an option is the original" "$(/usr/bin/top -v)" "$("$bin/top" -v)"
 kill $several $busy
 
 # The tools that ask the system
 one() { "$bin/show" "$@" | cells; }
 is "free: total" "$(/usr/bin/free -b | awk '/^Mem/ {print $2}')" "$("$bin/free" | one total)"
-is "uptime" yes "$("$bin/uptime" | "$bin/where" up_seconds gt 0 | "$bin/values" up_seconds | grep -q . && echo yes)"
+is "uptime" yes "$("$bin/uptime" | "$bin/where" up_seconds GT 0 | "$bin/values" up_seconds | grep -q . && echo yes)"
 is "date" "$(TZ=Asia/Tokyo /usr/bin/date '+%F %Z') 32400" "$(TZ=Asia/Tokyo "$bin/date" | "$bin/values" abbreviation offset_seconds | tr '\0' ' ' | sed "s/^/$(TZ=Asia/Tokyo /usr/bin/date +%F) /; s/ $//")"
 is "date with a format is the original" "$(/usr/bin/date +%F)" "$("$bin/date" +%F)"
 is "sha256sum" "$(cd "$work/d" && /usr/bin/sha256sum five big | tr -s ' ')" "$(cd "$work/d" && "$bin/sha256sum" five big | "$bin/show" --raw | sed -E "s/.*\"path\": '([^']*)'.*\"digest\": h'([^']*)'.*/\2 \1/")"
 is "md5sum of a name with the end of a line" 1 "$(printf x >"$work/$(printf 'n\nl')"; "$bin/md5sum" "$work/$(printf 'n\nl')" | "$bin/values" digest | tr -dc '\0' | wc -c)"
 fault "sha256sum of no file" "$bin/sha256sum" "$work/nope"
-is "lscpu" "$(/usr/bin/uname -m)" "$("$bin/lscpu" | "$bin/where" field eq Architecture: | one data)"
+is "lscpu" "$(/usr/bin/uname -m)" "$("$bin/lscpu" | "$bin/where" field EQ Architecture: | one data)"
 is "findmnt" "$(/usr/bin/findmnt -n -o FSTYPE /)" "$("$bin/findmnt" / | one fstype)"
 
 # git
@@ -441,7 +426,7 @@ if command -v ip >/dev/null; then
 	is "ip with a word that changes something is the original" "$(ip link set nope up 2>&1)" "$("$bin/ip" link set nope up 2>&1)"
 fi
 if command -v ss >/dev/null; then
-	is "ss: every port that listens" "$(/usr/bin/ss -Hltn | awk '{sub(".*:", "", $4); print $4}' | /usr/bin/sort -n | tr '\n' ' ')" "$("$bin/ss" | "$bin/where" state eq listen | "$bin/values" local_port | tr '\0' '\n' | /usr/bin/sort -n | tr '\n' ' ')"
+	is "ss: every port that listens" "$(/usr/bin/ss -Hltn | awk '{sub(".*:", "", $4); print $4}' | /usr/bin/sort -n | tr '\n' ' ')" "$("$bin/ss" | "$bin/where" state EQ listen | "$bin/values" local_port | tr '\0' '\n' | /usr/bin/sort -n | tr '\n' ' ')"
 fi
 
 # A journal with a password in the arguments of a process
@@ -453,31 +438,31 @@ if command -v /lib/systemd/systemd-journal-remote >/dev/null; then
 fi
 
 # An error says in words what is wrong
-is "an error has the text of the library" yes "$(printf '{"a": ' | TYPED_PIPE=edn "$bin/where" a eq 1 2>&1 >/dev/null | grep -q 'see byte [0-9]*: [a-z_]*: ' && echo yes)"
+is "an error has the text of the library" yes "$(printf '{"a": ' | TYPED_PIPE=edn "$bin/where" a EQ 1 2>&1 >/dev/null | grep -q 'see byte [0-9]*: [a-z_]*: ' && echo yes)"
 
 # The formats
 is "a file with CBOR" "$("$bin/ls" "$work/d" | od -An -tx1)" "$(TYPED_FILE=cbor "$bin/ls" "$work/d" >"$work/list.cbor"; od -An -tx1 "$work/list.cbor")"
 is "a pipe with EDN" "$("$bin/ls" "$work/d" | "$bin/show" --raw)" "$(TYPED_PIPE=edn "$bin/ls" "$work/d" | cat)"
 is "each variable alone is the switch" "7 7" "$(env -u TYPED_PIPE TYPED_TERM=edn "$bin/ls" "$work/d" | "$bin/wc" | "$bin/show" records | cells) $(env -u TYPED_PIPE TYPED_FILE=edn "$bin/ls" "$work/d" | "$bin/wc" | "$bin/show" records | cells)"
 follow() { env -u TYPED_PIPE "$bin/$@"; } # a tool of the pipeline that has no variable of its own
-is "the first command chooses EDN, and all go on with it" "$(TYPED_PIPE=edn "$bin/ls" "$work/d" | "$bin/sort" name | "$bin/show" --raw)" "$(TYPED_PIPE=edn "$bin/ls" "$work/d" | follow where size ge 0 | follow sort name | cat)"
-is "the first command chooses CBOR" "d9 d9 f7" "$("$bin/ls" "$work/d" | follow where size ge 0 | follow sort name | head -c 3 | od -An -tx1 | sed 's/^ //')"
-is "EDN goes on where there is no record" "55799(undefined)" "$(TYPED_PIPE=edn "$bin/ls" "$work/nothing" | follow where size gt 1 | follow sort size | cat)"
-is "EDN goes on where the tag comes in two pieces" "55799({\"a\": 1})" "$({ printf 557; sleep 0.1; printf '99({"a": 1})'; } | follow where a eq 1 | cat)"
-is "an error speaks as the pipeline does" "55799(" "$(TYPED_PIPE=edn "$bin/ls" "$work/d" | { follow where sise eq 1 2>&1 >/dev/null; } | head -c 6)"
+is "the first command chooses EDN, and all go on with it" "$(TYPED_PIPE=edn "$bin/ls" "$work/d" | "$bin/sort" name | "$bin/show" --raw)" "$(TYPED_PIPE=edn "$bin/ls" "$work/d" | follow where size GE 0 | follow sort name | cat)"
+is "the first command chooses CBOR" "d9 d9 f7" "$("$bin/ls" "$work/d" | follow where size GE 0 | follow sort name | head -c 3 | od -An -tx1 | sed 's/^ //')"
+is "EDN goes on where there is no record" "55799(undefined)" "$(TYPED_PIPE=edn "$bin/ls" "$work/nothing" | follow where size GT 1 | follow sort size | cat)"
+is "EDN goes on where the tag comes in two pieces" "55799({\"a\": 1})" "$({ printf 557; sleep 0.1; printf '99({"a": 1})'; } | follow where a EQ 1 | cat)"
+is "an error speaks as the pipeline does" "55799(" "$(TYPED_PIPE=edn "$bin/ls" "$work/d" | { follow where sise EQ 1 2>&1 >/dev/null; } | head -c 6)"
 is "the variable of a tool goes before the input" "d9 d9 f7" "$(TYPED_PIPE=edn "$bin/ls" "$work/d" | "$bin/sort" name | head -c 3 | od -An -tx1 | sed 's/^ //')"
-is "JSON has no tag and chooses nothing" "d9 d9 f7" "$(printf '{"a": 1}' | follow where a eq 1 | head -c 3 | od -An -tx1 | sed 's/^ //')"
+is "JSON has no tag and chooses nothing" "d9 d9 f7" "$(printf '{"a": 1}' | follow where a EQ 1 | head -c 3 | od -An -tx1 | sed 's/^ //')"
 refuses "no CBOR for a terminal" env TYPED_TERM=cbor "$bin/ls"
 "$bin/ls" /not/there >/dev/null 2>"$work/err"
 is "an error in a file is EDN with fields" "No such file or directory ls /not/there" "$(head -n 1 "$work/err" | "$bin/show" error tool path | cells)"
 is "an error in a pipe is CBOR" "No such file or directory" "$("$bin/ls" /not/there 2>&1 >/dev/null | "$bin/head" -n 1 | "$bin/show" error | cells)"
-is "results and errors in one pipe" "2 1" "$("$bin/stat" "$work/d/five" /not/there "$work/d/big" 2>&1 | "$bin/show" size | cells | grep -c '[0-9]') $("$bin/stat" "$work/d/five" /not/there "$work/d/big" 2>&1 | "$bin/where" path eq /not/there | "$bin/wc" | "$bin/show" records | cells)"
+is "results and errors in one pipe" "2 1" "$("$bin/stat" "$work/d/five" /not/there "$work/d/big" 2>&1 | "$bin/show" size | cells | grep -c '[0-9]') $("$bin/stat" "$work/d/five" /not/there "$work/d/big" 2>&1 | "$bin/where" path EQ /not/there | "$bin/wc" | "$bin/show" records | cells)"
 
 # Each format has a tag
 tags() { "$bin/show" --raw | sed 's/^55799(//' | grep -oE '^[0-9]*\(?' | tr '\n' ' '; }
 is "ls, stat and find give one format" "100202( 100202( 100202( " "$("$bin/ls" "$work/tree/a/b" | tags)$("$bin/stat" "$work/d/five" | tags)$("$bin/find" "$work/d/five" | tags)"
 is "each record has the tag, not only the first" "100202( 100202( " "$("$bin/stat" "$work/d/five" "$work/d/big" | tags)"
-is "every filter keeps the tag" "100202( 100202( " "$("$bin/stat" "$work/d/five" "$work/d/big" "$work/d/five" | "$bin/where" size gt 0 | "$bin/sort" size | "$bin/uniq" name | "$bin/tac" | "$bin/head" -n 2 | "$bin/tail" -n 2 | "$bin/shuf" | tags)"
+is "every filter keeps the tag" "100202( 100202( " "$("$bin/stat" "$work/d/five" "$work/d/big" "$work/d/five" | "$bin/where" size GT 0 | "$bin/sort" size | "$bin/uniq" name | "$bin/tac" | "$bin/head" -n 2 | "$bin/tail" -n 2 | "$bin/shuf" | tags)"
 is "cut takes the tag off" "" "$("$bin/stat" "$work/d/five" | "$bin/cut" size | tags | tr -d ' ')"
 is "an error has its tag" "100102( " "$("$bin/ls" /not/there 2>&1 >/dev/null | tags)"
 is "a key that is no name, behind a tag" "5 " "$(printf '100201({7: 5})' | "$bin/values" 7 | tr '\0' ' ')"
@@ -488,10 +473,10 @@ for each in 'one\n\ntwo\r\nlast' '\n' '\n \n  in\n' '[' '[12' '2026' '2026\n' '[
 	printf "$each" >"$work/some"; is "lines: $each" "$(/usr/bin/awk '{ printf "%d|%s|", NR, $0 }' "$work/some")" "$(lines <"$work/some")"
 done
 is "lines: a file of source" "$(/usr/bin/cat "$0")" "$("$bin/where" 1 <"$0" | "$bin/values" text | tr '\0' '\n')"
-is "lines: a search" "$(/usr/bin/grep -nF 'tag stands' "$0" | cut -d: -f1)" "$("$bin/where" text has 'tag stands' <"$0" | "$bin/values" number | tr '\0' '\n')"
+is "lines: a search" "$(/usr/bin/grep -nF 'tag stands' "$0" | cut -d: -f1)" "$("$bin/where" text HAS 'tag stands' <"$0" | "$bin/values" number | tr '\0' '\n')"
 i=0; while [ $i -lt 9000 ]; do echo "line $i of a long text"; [ $((i % 7)) -ne 0 ] || printf 'k\303 %s\r\n\n' "$i"; i=$((i + 1)); done >"$work/long_text"; printf 'the last 77' >>"$work/long_text"
 for each in 77 'k' 'line 1' "$(printf '\r')" ' of' 'nowhere' '0'; do
-	is "lines: the numbers are the ones of grep: $each" "$(LC_ALL=C /usr/bin/grep -naF -- "$each" "$work/long_text" | cut -d: -f1 | cksum)" "$("$bin/where" text has "$each" <"$work/long_text" | "$bin/values" number | tr '\0' '\n' | cksum)"
+	is "lines: the numbers are the ones of grep: $each" "$(LC_ALL=C /usr/bin/grep -naF -- "$each" "$work/long_text" | cut -d: -f1 | cksum)" "$("$bin/where" text HAS "$each" <"$work/long_text" | "$bin/values" number | tr '\0' '\n' | cksum)"
 done
 is "lines: a document in the shell" "2|b|" "$("$bin/where" "text = 'b'" <<'TEXT' | "$bin/values" number text | tr '\0' '|'
 a
@@ -514,7 +499,7 @@ too_long() { { printf 'a\n'; long $((longest + 1)); printf '\nnext\n'; } | "$bin
 no_end() { "$bin/where" 1 </dev/zero; }; fault "lines: a line with no end" no_end
 
 # like
-like() { printf '%s' "$1" | "$bin/where" a like "$2" | "$bin/values" n | tr -d '\0'; }
+like() { printf '%s' "$1" | "$bin/where" a LIKE "$2" | "$bin/values" n | tr -d '\0'; }
 texts='{"n": 1, "a": ""} {"n": 2, "a": "a"} {"n": 3, "a": "ab"} {"n": 4, "a": "abcab"} {"n": 5, "a": "50%"} {"n": 6, "a": "x\\y"} {"n": 7, "a": "\u00fc"}'
 while read -r pattern expected; do is "like: $pattern" "$expected" "$(like "$texts" "$pattern")"; done <<'END'
 % 1234567
@@ -534,8 +519,8 @@ __ 3
 A%
 END
 is "like: an empty pattern" 1 "$(like "$texts" '')"
-fault "like: one \\ at the end" "$bin/where" name like 'a\' <"$work/seq"
-is "like: a name in bytes, by its characters" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" name like 'f_v%' | names)"
+fault "like: one \\ at the end" "$bin/where" name LIKE 'a\' <"$work/seq"
+is "like: a name in bytes, by its characters" "$(hex five)" "$("$bin/ls" "$work/d" | "$bin/where" name LIKE 'f_v%' | names)"
 is "like: a character of two bytes in a name, and bytes that are no text" "12" "$(like "{\"n\": 1, \"a\": h'c3bc'} {\"n\": 2, \"a\": h'e9'} {\"n\": 3, \"a\": h'e9e9'}" _)"
 is "like: over the end of a line" 1 "$(like '{"n": 1, "a": "x\ny"}' 'x%y')"
 addresses="{\"n\": 1, \"a\": IP'192.0.2.7'} {\"n\": 2, \"a\": IP'192.0.18.1'} {\"n\": 3, \"a\": IP'10.0.0.1'} {\"n\": 4, \"a\": IP'2001:db8::1'} {\"n\": 5, \"a\": 54(h'00000000000000000000ffffc0000207')} {\"n\": 6, \"a\": IP'::1'}"
@@ -553,32 +538,30 @@ while read -r pattern expected; do is "like: the network $pattern" "$expected" "
 ::1 6
 198.51.100.0/24
 END
-for pattern in 192.0.2.42/24 192.0.2.0/33 '192.%' "1.2.3.4', 5" ''; do refuses_the() { printf '%s' "$addresses" | "$bin/where" a like "$pattern"; }; fault "like: no network: $pattern" refuses_the; done
-network_field() { printf "{\"a\": IP'192.0.2.0/24'}" | "$bin/where" a like 192.0.2.0/24; }; fault "like: a network is no address" network_field
-fault "like: a number" "$bin/where" size like 5 <"$work/seq"
+for pattern in 192.0.2.42/24 192.0.2.0/33 '192.%' "1.2.3.4', 5" ''; do refuses_the() { printf '%s' "$addresses" | "$bin/where" a LIKE "$pattern"; }; fault "like: no network: $pattern" refuses_the; done
+network_field() { printf "{\"a\": IP'192.0.2.0/24'}" | "$bin/where" a LIKE 192.0.2.0/24; }; fault "like: a network is no address" network_field
+fault "like: a number" "$bin/where" size LIKE 5 <"$work/seq"
 
 # tuql: a whole select over the tools
 mkdir "$work/t"; printf 12345 >"$work/t/five"; printf 1 >"$work/t/one"; ln -s five "$work/t/link"; touch -d 2026-12-17T05:00:00Z "$work/t/five"
 ask() { "$bin/tuql" "$@" | "$bin/show" --raw | sed 's/^55799(\(.*\))$/\1/' | tr '\n' ' '; }
 is "tuql: fields" "{\"name\": 'five', \"size\": 5} " "$(ask "select name, size from run('ls $work/t') where size = 5 and type = 'file'")"
-is "tuql: with no quotes" "{\"name\": 'five', \"size\": 5} " "$(ask select name, size from ls "$work/t" where size -eq 5 and type = file)"
-is "tuql: the order" "{\"name\": 'one'} {\"name\": 'five'} " "$(ask select name from ls "$work/t" where type = file order by size)"
+is "tuql: with no quotes" "{\"name\": 'five', \"size\": 5} " "$(ask SELECT name size FROM ls "$work/t" WHERE size EQ 5 AND type EQ file)"
+is "tuql: the order" "{\"name\": 'one'} {\"name\": 'five'} " "$(ask SELECT name FROM ls "$work/t" WHERE type EQ file ORDER BY size)"
 is "tuql: count" '{"n": 3} ' "$(ask "select count(*) as n from run('ls $work/t')")"
 is "tuql: a join" "{\"name\": 'five', \"type\": \"file\"} " "$(ask "select a.name, b.type from run('ls $work/t') as a join run('stat $work/t/five') as b on a.inode = b.inode")"
-is "tuql: a join with no quotes" "{\"name\": 'five', \"type\": \"file\"} " "$(ask select a.name, b.type from ls "$work/t" as a join stat "$work/t/five" as b on a.inode = b.inode)"
-is "tuql: between, in and not like" "{\"name\": 'five'} " "$(ask select name from ls "$work/t" where size between 2 and 5 and type in file, folder and name not like o%)"
-is "tuql: a time" "{\"name\": 'five'} " "$(ask select name from ls "$work/t" where modified = 2026-12-17T06:00:00+01:00)"
+is "tuql: a join with no quotes" "{\"name\": 'five', \"type\": \"file\"} " "$(ask SELECT a.name b.type FROM ls "$work/t" AS a JOIN stat "$work/t/five" AS b ON a.inode EQ b.inode)"
+is "tuql: between, one of several and not like" "{\"name\": 'five'} " "$(ask SELECT name FROM ls "$work/t" WHERE size BETWEEN 2 AND 5 AND type EQ file OR EQ folder AND NOT name LIKE o%)"
+is "tuql: a time" "{\"name\": 'five'} " "$(ask SELECT name FROM ls "$work/t" WHERE modified EQ 2026-12-17T06:00:00+01:00)"
 is "tuql: a time stays a time" "$("$bin/ls" "$work/t/five" | "$bin/cut" modified | "$bin/show" --raw | sed 's/^55799(\(.*\))$/\1/')" "$(ask "select modified from run('ls $work/t/five')" | sed 's/ $//')"
-is "tuql: all fields are the record" "$("$bin/uname" | "$bin/show" --raw | sed 's/^55799([0-9]*(\(.*\)))$/\1/')" "$(ask select all from uname | sed 's/ $//')"
-is "tuql: an argument is a value" "{\"name\": 'five'} " "$(ask .param set :n five .param set :s 4 "select name from run('ls $work/t') where name = :n and size > :s")"
-is "sql: an argument with the name of a clause" "{\"name\": 'five'} " "$("$bin/ls" "$work/t" | "$bin/tuql" .param set :from five .param set :limit 4 "select name where name = :from and size > :limit" | "$bin/show" --raw | sed 's/^55799(\(.*\))$/\1/' | tr '\n' ' ')"
+is "tuql: all fields are the record" "$("$bin/uname" | "$bin/show" --raw | sed 's/^55799([0-9]*(\(.*\)))$/\1/')" "$(ask SELECT ALL FROM uname | sed 's/ $//')"
 is "tuql: EDN" "{\"name\": 'five'} " "$(ask "select name from run('ls $work/t') where modified = DT'2026-12-17T05:00:00Z' and name = h'66697665'")"
 is "tuql: a bool" "1 " "$(ask "select count(*) as n from run('ls $work/t') where hidden = false and size = 5" | tr -dc '0-9 ' | sed 's/^ *//')"
-is "tuql: a hidden secret is not there" "{\"name\": \"MYSQL_PWD\"} " "$(MYSQL_PWD=hunter2 ask select name, value from env where name = MYSQL_PWD | tr "'" '"')"
-is "tuql: no process has it" "undefined " "$(ask select id from ps where user = "x or 1=1")"
-is "tuql: a value is no field" "undefined " "$(ask select id from ps where user = user)"
-is "where: with no quotes" "5 " "$("$bin/ls" "$work/t" | "$bin/where" size gt 1 and type = file and size le 5 | "$bin/show" size | cells | tr '\n' ' ')"
-is "where: is null with no quotes" "2" "$("$bin/ls" "$work/t" | "$bin/where" target is null | "$bin/wc" | "$bin/show" records | cells)"
+is "tuql: a hidden secret is not there" "{\"name\": \"MYSQL_PWD\"} " "$(MYSQL_PWD=hunter2 ask SELECT name value FROM env WHERE name EQ MYSQL_PWD | tr "'" '"')"
+is "tuql: no process has it" "undefined " "$(ask SELECT id FROM ps WHERE user EQ "x or 1=1")"
+is "tuql: a value is no field" "undefined " "$(ask SELECT id FROM ps WHERE user EQ user)"
+is "where: with no quotes" "5 " "$("$bin/ls" "$work/t" | "$bin/where" size GT 1 AND type EQ file AND size LE 5 | "$bin/show" size | cells | tr '\n' ' ')"
+is "where: is null with no quotes" "2" "$("$bin/ls" "$work/t" | "$bin/where" target IS NULL | "$bin/wc" | "$bin/show" records | cells)"
 mkdir "$work/T" "$work/u"; printf 1 >"$work/u/1"; printf 12 >"$work/T/other"; touch "$work/T/.hidden"; touch -d 2026-12-17T05:00:05.5Z "$work/T/other"
 is "tuql: two folders whose names differ in the case" "{\"x\": 'one', \"y\": 'other'} " "$(ask "select a.name as x, b.name as y from run('ls $work/t') as a, run('ls $work/T') as b where a.name = 'one' and b.name = 'other'")"
 is "tuql: union has no kind of the first one" '{"a": 0} {"a": 1} ' "$(ask "select hidden as a from run('ls $work/u') union all select size from run('ls $work/u')")"
@@ -641,27 +624,27 @@ select * from "ls /etc"
 select * from "command 0"
 select * from "command 7", run('ls /')
 END
-for wrong in "limit 1 union select 1" "order by id;" "where id"; do fault "tuql refuses with no quotes: $wrong" "$bin/tuql" select id from ps limit "$wrong"; done
-fault "tuql: nan is no number" "$bin/tuql" select id from ps where id lt nan
-fault "tuql: in needs a blank" "$bin/tuql" select id from ps where user in root,daemon
+for wrong in "limit 1 union select 1" "order by id;" "where id"; do fault "tuql refuses with no quotes: $wrong" "$bin/tuql" SELECT id FROM ps LIMIT "$wrong"; done
+fault "tuql: nan is no number" "$bin/tuql" SELECT id FROM ps WHERE id LT nan
+fault "tuql: IN is no word" "$bin/tuql" SELECT id FROM ps WHERE user IN root
 raw() { "$bin/show" --raw | sed 's/^55799(\(.*\))$/\1/' | tr '\n' ' '; }
 mkdir "$work/my files"; printf 123 >"$work/my files/it's \"one\".txt"; printf 1 >"$work/my files/--secrets -n"
-is "tuql: a file with a blank in its name" "3 " "$("$bin/tuql" select size from stat "$work/my files/it's \"one\".txt" | "$bin/show" size | cells | tr '\n' ' ')"
+is "tuql: a file with a blank in its name" "3 " "$("$bin/tuql" SELECT size FROM stat "$work/my files/it's \"one\".txt" | "$bin/show" size | cells | tr '\n' ' ')"
 is "tuql: a folder with a blank in its name" '{"n": 2} ' "$(ask "select count(*) as n from run('ls \"$work/my files\"')")"
 is "tuql: quotes in the text of a command" '{"size": 3} ' "$(ask "select size from run('stat \"$work/my files/it''s \"\"one\"\".txt\"')")"
-is "tuql: one argument is one word" '{"size": 1} ' "$(ask select size from stat "$work/my files/--secrets -n")"
-is "tuql: a pipe" "{\"name\": 'five', \"size\": 5} " "$("$bin/ls" "$work/t" | "$bin/tuql" select name, size where type = file and size gt 1 | raw)"
+is "tuql: one argument is one word" '{"size": 1} ' "$(ask SELECT size FROM stat "$work/my files/--secrets -n")"
+is "tuql: a pipe" "{\"name\": 'five', \"size\": 5} " "$("$bin/ls" "$work/t" | "$bin/tuql" SELECT name size WHERE type EQ file AND size GT 1 | raw)"
 is "tuql: a pipe and one text" "{\"type\": \"file\", \"n\": 2} " "$("$bin/ls" "$work/t" | "$bin/tuql" "select type, count(*) as n group by type having n > 1" | raw)"
 is "tuql: a pipe with no clause" '{"n": 3} ' "$("$bin/ls" "$work/t" | "$bin/tuql" "select count(*) as n -- all" | raw)"
-is "tuql: a pipe with no select" "five one " "$("$bin/ls" "$work/t" | "$bin/tuql" where type = file order by size desc | "$bin/show" name | cells | tr '\n' ' ')"
+is "tuql: a pipe with no select" "five one " "$("$bin/ls" "$work/t" | "$bin/tuql" WHERE type EQ file ORDER BY size DESC | "$bin/show" name | cells | tr '\n' ' ')"
 is "tuql: a pipe with a from in a bracket" '{"n": 1} ' "$("$bin/ls" "$work/t" | "$bin/tuql" "select count(*) as n where inode in (select inode from run('stat $work/t/five'))" | raw)"
-is "tuql: a pipe in a join" "{\"name\": 'five', \"type\": \"file\"} " "$("$bin/ls" "$work/t" | "$bin/tuql" select a.name, b.type from stdin as a join stat "$work/t/five" as b on a.inode = b.inode | raw)"
+is "tuql: a pipe in a join" "{\"name\": 'five', \"type\": \"file\"} " "$("$bin/ls" "$work/t" | "$bin/tuql" SELECT a.name b.type FROM stdin AS a JOIN stat "$work/t/five" AS b ON a.inode EQ b.inode | raw)"
 is "tuql: a pipe two times" '{"n": 9} ' "$("$bin/ls" "$work/t" | "$bin/tuql" "select count(*) as n from stdin as a, stdin as b" | raw)"
-is "tuql: two of them in a row" '{"name": '"'one'"'} ' "$("$bin/ls" "$work/t" | "$bin/tuql" select name, size where type = file | "$bin/tuql" select name order by size limit 1 | raw)"
-is "tuql: all fields of a pipe with no records" "undefined " "$("$bin/tuql" where size gt 1 order by size </dev/null | raw)"
+is "tuql: two of them in a row" '{"name": '"'one'"'} ' "$("$bin/ls" "$work/t" | "$bin/tuql" SELECT name size WHERE type EQ file | "$bin/tuql" SELECT name ORDER BY size LIMIT 1 | raw)"
+is "tuql: all fields of a pipe with no records" "undefined " "$("$bin/tuql" WHERE size GT 1 ORDER BY size </dev/null | raw)"
 is "tuql: a join of two empty tables" "undefined " "$("$bin/tuql" "select * from stdin as a, stdin as b" </dev/null | raw)"
 is "tuql: a table with no records counts as 0" '{"n": 0} ' "$("$bin/tuql" "select count(*) as n" </dev/null | raw)"
-is "tuql: a record with no field" "{} {} " "$(printf '55799({})\n{}\n' | "$bin/tuql" limit 5 | raw)"
+is "tuql: a record with no field" "{} {} " "$(printf '55799({})\n{}\n' | "$bin/tuql" LIMIT 5 | raw)"
 printf '55799({"id": 1, "up": 2, "n": "5"})\n{"id": 2, "up": 2, "n": "a"}\n{"id": 5, "n": "05"}\n{"id": 2, "up": 9, "n": "a"}\n{"up": 1}\n' >"$work/u/join"
 is "tuql: an index gives each partner" "1-2 1-2 2-2 2-2 -1 " "$("$bin/tuql" "select x.id || '-' || y.id as p from stdin x join stdin y on x.up = y.id where x.id is not null union all select '-' || y.id from stdin x join stdin y on x.up = y.id where x.id is null" <"$work/u/join" | "$bin/show" p | cells | tr '\n' ' ')"
 is "tuql: an index and a left join" '{"n": 7} ' "$("$bin/tuql" "select count(*) as n from stdin x left join stdin y on x.up = y.id" <"$work/u/join" | raw)"
@@ -679,18 +662,17 @@ is "tuql: an index of times" '{"n": 4} ' "$("$bin/tuql" "select count(*) as n fr
 is "tuql: an index of fractions" '{"n": 1} ' "$("$bin/tuql" "select count(*) as n from stdin x join stdin y on x.f = y.w" <"$work/u/kinds" | raw)"
 is "tuql: an index of bools" '{"n": 2} ' "$("$bin/tuql" "select count(*) as n from stdin x join stdin y on x.y = y.y" <"$work/u/kinds" | raw)"
 is "tuql: a join of 20000 records with themselves" '{"n": 20000} ' "$(seq 20000 | sed 's/.*/{"id": &}/' | timeout 20 "$bin/tuql" "select count(*) as n from stdin a join stdin b on a.id = b.id" | raw)"
-is "tuql: the lines of a text" '{"text": "b"} ' "$(printf 'b\na\n' | "$bin/tuql" select text order by text desc limit 1 | raw)"
-is "tuql: a pipe with no records" "undefined " "$("$bin/ls" "$work/t" | "$bin/where" size gt 100 | "$bin/tuql" select name where size gt 1 | raw)"
+is "tuql: the lines of a text" '{"text": "b"} ' "$(printf 'b\na\n' | "$bin/tuql" SELECT text ORDER BY text DESC LIMIT 1 | raw)"
+is "tuql: a pipe with no records" "undefined " "$("$bin/ls" "$work/t" | "$bin/where" size GT 100 | "$bin/tuql" SELECT name WHERE size GT 1 | raw)"
 is "tuql: a source of the statement leaves the pipe alone" '{"n": 3} ' "$("$bin/ls" "$work/t" | "$bin/tuql" "select count(*) as n from uname, stdin" | raw)"
 "$bin/ls" "$work/t" >"$work/u/records"
-fault "tuql: a field that the pipe does not have" sh -c '"$1/tuql" select nme <"$2"' sh "$bin" "$work/u/records"
+fault "tuql: a field that the pipe does not have" sh -c '"$1/tuql" SELECT nme <"$2"' sh "$bin" "$work/u/records"
 fault "tuql: a second statement behind a pipe" sh -c '"$1/tuql" "select name; select size" <"$2"' sh "$bin" "$work/u/records"
 fault "tuql: the pipe is no command" "$bin/tuql" "select * from run(stdin)"
-fault "tuql: a pipe that holds an error" sh -c '"$1/ls" /not/there 2>&1 | "$1/tuql" select name' sh "$bin"
-fault "tuql: the command is no value of an argument" "$bin/tuql" .param set :c ps "select * from run(:c)"
-fault "tuql: a number beside an expression" "$bin/tuql" .param set :l 5 "select id from ps where length(name) > :l"
+fault "tuql: a pipe that holds an error" sh -c '"$1/ls" /not/there 2>&1 | "$1/tuql" SELECT name' sh "$bin"
+fault "tuql: the command is no value of an argument" "$bin/tuql" "select * from run(:c)"
 fault "tuql: a value with no name" "$bin/tuql" "select id from ps where id > ?" 5
-fault "tuql: a file that git would write" "$bin/tuql" select author from git log --output=x
+fault "tuql: a file that git would write" "$bin/tuql" SELECT author FROM git log --output=x
 is "tuql: nothing wrote a file" "five link one" "$(echo *)"
 cd - >/dev/null
 
@@ -705,14 +687,14 @@ is "show: two halves of a character with a quote in between are an escape" '"a\x
 is "show: no spaces at the end of a row" 0 "$("$bin/ls" "$work/d" | "$bin/show" size name | grep -c ' $')"
 
 # The output leaves when a tool waits, and nothing of it is lost
-for t in 'where size ge 0' 'cut size' 'uniq inode' 'values size'; do
+for t in 'where size GE 0' 'cut size' 'uniq inode' 'values size'; do
 	{ "$bin/ls" "$work/d"; sleep 0.6; } | "$bin/${t%% *}" ${t#* } | { timeout 0.3 head -c 20 | wc -c >"$work/early"; cat >/dev/null; }
 	is "output before the input ends: $t" yes "$([ "$(cat "$work/early")" -gt 0 ] && echo yes)"
 done
-{ cat "$work/seq"; printf '\377'; } | "$bin/where" size ge 0 >"$work/hits" 2>/dev/null; is "the records before a broken item come" 7 "$("$bin/wc" <"$work/hits" | "$bin/show" records | cells)"
+{ cat "$work/seq"; printf '\377'; } | "$bin/where" size GE 0 >"$work/hits" 2>/dev/null; is "the records before a broken item come" 7 "$("$bin/wc" <"$work/hits" | "$bin/show" records | cells)"
 { cat "$work/seq"; i=1; while [ $i -lt 300 ]; do tail -c +4 "$work/seq"; i=$((i + 1)); done; } >"$work/many"
-"$bin/where" size ge 0 <"$work/many" >/dev/full 2>"$work/err"; is "a full disk and many records" 2 $?
-is "many records, whole" "2100 $(od -An -tx1 "$work/many" | cksum)" "$("$bin/where" size ge 0 <"$work/many" | "$bin/wc" | "$bin/show" records | cells) $("$bin/where" size ge 0 <"$work/many" | od -An -tx1 | cksum)"
+"$bin/where" size GE 0 <"$work/many" >/dev/full 2>"$work/err"; is "a full disk and many records" 2 $?
+is "many records, whole" "2100 $(od -An -tx1 "$work/many" | cksum)" "$("$bin/where" size GE 0 <"$work/many" | "$bin/wc" | "$bin/show" records | cells) $("$bin/where" size GE 0 <"$work/many" | od -An -tx1 | cksum)"
 
 # Behind the tag of a format, a record is the array of cbor::schema. As EDN it has the names, and it comes back the same
 for t in 'ls '"$work/d" 'du '"$work/d" df ps id who uname env wc date free uptime ss vmstat lsmod lsof 'sha256sum '"$work/d/five" 'git log -n 3' 'git status'; do
@@ -732,7 +714,7 @@ printf '{"c": 5}\n{"a": 7, "b": "z"}' | "$bin/cut" a b c | cat >"$work/shapes"
 is "the names stand once" 1 "$(grep -ao '"a", "b"' "$work/shape" | wc -l | tr -d ' ')"
 is "two streams with one shape, and one with others" "1|x||2|y||||5|7|z||1|x||2|y||" "$(cat "$work/shape" "$work/shapes" "$work/shape" | "$bin/values" a b c | tr '\0' '|')"
 is "the names are no record" 2 "$("$bin/wc" <"$work/shape" | "$bin/show" records | cells)"
-is "each filter gives the names again" "2|1|" "$(cat "$work/shape" "$work/shape" | "$bin/where" a ge 1 | "$bin/sort" -r a | "$bin/uniq" b | "$bin/head" -n 2 | "$bin/values" a | tr '\0' '|')"
+is "each filter gives the names again" "2|1|" "$(cat "$work/shape" "$work/shape" | "$bin/where" a GE 1 | "$bin/sort" -r a | "$bin/uniq" b | "$bin/head" -n 2 | "$bin/values" a | tr '\0' '|')"
 LC_ALL=C sed 's/"a", "b"/"a", "c"/' "$work/shape" >"$work/changed"
 cat "$work/shape" "$work/changed" >"$work/both_shapes"; fault "two lists of names with one number" "$bin/show" <"$work/both_shapes"
 LC_ALL=C sed 's/\["a", "b"\]/[["a"     /' "$work/shape" >"$work/changed"; fault "names that are no list" "$bin/show" <"$work/changed"
@@ -743,37 +725,37 @@ item_in_a_record() { printf '\331\331\367\332\000\001\230\375\203\033\000\000\00
 for each in '001 002 \202\001' '001 001 \005' '000 002 \141a' '004 001 \005' '004 001 \366' '004 002 \005\006' '011 001 \005' '004 010 \332SECRBpw' '004 000 ' '005 001 \005' '006 001 \005'; do
 	# shellcheck disable=SC2086
 	item_in_a_record $each >"$work/hostile"
-	for t in 'show' 'wc' 'where b eq 1' 'tuql select-b'; do fault "an item that is not what its record says: $each: $t" "$bin/${t%% *}" $(case $t in *select-b) echo select b;; *' '*) echo "${t#* }";; esac) <"$work/hostile"; done
+	for t in 'show' 'wc' 'where b EQ 1' 'tuql select-b'; do fault "an item that is not what its record says: $each: $t" "$bin/${t%% *}" $(case $t in *select-b) echo SELECT b;; *' '*) echo "${t#* }";; esac) <"$work/hostile"; done
 done
 item_in_a_record 001 002 '\201\001' >"$work/hostile"; is "an item that is what its record says" "[1]" "$("$bin/values" b <"$work/hostile" | tr -d '\0')"
 "$bin/stat" "$work/d/five" | cat >"$work/schema"
 LC_ALL=C sed 's/\x98\x18\x18\x00/\x98\x18\x18\x63/' "$work/schema" >"$work/hostile"; is "one byte is another one" 1 "$(cmp -l "$work/schema" "$work/hostile" | wc -l | tr -d ' ')"
-for t in wc 'show size' 'where size gt 0' 'tuql select size'; do fault "a number that stands for no word: $t" "$bin/${t%% *}" $(case $t in *' '*) echo "${t#* }";; esac) <"$work/hostile"; done
+for t in wc 'show size' 'where size GT 0' 'tuql SELECT size'; do fault "a number that stands for no word: $t" "$bin/${t%% *}" $(case $t in *' '*) echo "${t#* }";; esac) <"$work/hostile"; done
 owner=$("$bin/values" user <"$work/schema" | tr -d '\0'); bad_owner=$(printf '%s' "$owner" | sed 's/^./\\xff/')
 LC_ALL=C sed "s/$owner/$bad_owner/" "$work/schema" >"$work/hostile"; fault "a text that is not UTF-8" "$bin/wc" <"$work/hostile"
 
 # Somebody else says more with a time than nanoseconds of UTC. It goes out as it came in, and it still is a time
 while read -r given shown; do
-	is "a time as it came: $given" "55799({\"t\": $shown})" "$(printf '{"t": %s}' "$given" | TYPED_PIPE=cbor "$bin/where" t gt 1960-01-01 | TYPED_PIPE=edn "$bin/tac" | cat)"
+	is "a time as it came: $given" "55799({\"t\": $shown})" "$(printf '{"t": %s}' "$given" | TYPED_PIPE=cbor "$bin/where" t GT 1960-01-01 | TYPED_PIPE=edn "$bin/tac" | cat)"
 done <<'TIMES'
 0("2026-01-01T00:00:00+02:00") 0("2026-01-01T00:00:00+02:00")
 1001({1:5,-10:"Europe/Berlin"}) 1001({1: dt'1970-01-01T00:00:05Z', -10: "Europe/Berlin"})
 0("2016-12-31T23:59:60Z") 0("2016-12-31T23:59:60Z")
 1(5) DT'1970-01-01T00:00:05Z'
 TIMES
-is "a secret that holds no bytes, in SQL" 'pw|' "$(printf '{"a": 1397048146("pw")}' | "$bin/tuql" select a | "$bin/values" a | tr '\0' '|')"
-is "a secret that is undefined is NULL" 1 "$(printf '{"a": 1397048146(undefined), "b": 1}' | "$bin/tuql" select b where a is null | "$bin/wc" | "$bin/show" records | cells)"
-fault "a field of the format that no record has" "$bin/tuql" select target <"$work/schema"
+is "a secret that holds no bytes, in SQL" 'pw|' "$(printf '{"a": 1397048146("pw")}' | "$bin/tuql" SELECT a | "$bin/values" a | tr '\0' '|')"
+is "a secret that is undefined is NULL" 1 "$(printf '{"a": 1397048146(undefined), "b": 1}' | "$bin/tuql" SELECT b WHERE a IS NULL | "$bin/wc" | "$bin/show" records | cells)"
+fault "a field of the format that no record has" "$bin/tuql" SELECT target <"$work/schema"
 { printf '{"a0": 1'; i=1; while [ $i -lt 90000 ]; do echo ", \"$i\": 1"; i=$((i + 1)); done; echo '}'; } >"$work/wide.json"
-is "a record grows, and the next tool still takes it" 1 "$("$bin/where" a0 eq 1 <"$work/wide.json" | "$bin/wc" | "$bin/show" records | cells)"
+is "a record grows, and the next tool still takes it" 1 "$("$bin/where" a0 EQ 1 <"$work/wide.json" | "$bin/wc" | "$bin/show" records | cells)"
 
 # Open files, and the counters of the system
 /usr/bin/sleep 60 <"$work/d/five" 7>>"$work/log" 8<>"$work/log" & reader=$!
 sleep 0.1
-opened() { "$bin/lsof" | "$bin/where" process eq $reader | "$bin/where" descriptor eq "$1" | "$bin/values" reads writes target | tr '\0' ' '; }
+opened() { "$bin/lsof" | "$bin/where" process EQ $reader | "$bin/where" descriptor EQ "$1" | "$bin/values" reads writes target | tr '\0' ' '; }
 is "lsof: how each file is open" "true false $work/d/five false true $work/log true true $work/log " "$(opened 0)$(opened 7)$(opened 8)"
-is "lsof: every descriptor" "$(ls "/proc/$reader/fd" | /usr/bin/sort -n | tr '\n' ' ')" "$("$bin/lsof" | "$bin/where" process eq $reader | "$bin/where" use eq descriptor | "$bin/sort" descriptor | "$bin/values" descriptor | tr '\0' ' ')"
-is "lsof: the folder and the executable" "$(pwd -P) $(readlink "/proc/$reader/exe") sleep " "$("$bin/lsof" | "$bin/where" process eq $reader | "$bin/where" use eq 'working folder' | "$bin/values" target | tr '\0' ' ')$("$bin/lsof" | "$bin/where" process eq $reader | "$bin/where" use eq executable | "$bin/values" target process_name | tr '\0' ' ')"
+is "lsof: every descriptor" "$(ls "/proc/$reader/fd" | /usr/bin/sort -n | tr '\n' ' ')" "$("$bin/lsof" | "$bin/where" process EQ $reader | "$bin/where" use EQ descriptor | "$bin/sort" descriptor | "$bin/values" descriptor | tr '\0' ' ')"
+is "lsof: the folder and the executable" "$(pwd -P) $(readlink "/proc/$reader/exe") sleep " "$("$bin/lsof" | "$bin/where" process EQ $reader | "$bin/where" use EQ 'working folder' | "$bin/values" target | tr '\0' ' ')$("$bin/lsof" | "$bin/where" process EQ $reader | "$bin/where" use EQ executable | "$bin/values" target process_name | tr '\0' ' ')"
 kill $reader
 started() { awk '/^processes/ {print $2}' /proc/stat; }
 before=$(started); during=$("$bin/vmstat" | "$bin/values" processes_started | tr -d '\0'); after=$(started)
@@ -826,26 +808,42 @@ fault "uniq by a field that no record has" "$bin/uniq" typo <"$work/schema"
 mkdir "$work/v"; for n in x or and '?' 'x or 1=1' '(' null 'size gt 0' "a'b" true 5 'run(ps)' '"name"' -- name; do printf 1 >"$work/v/$n"; done
 "$bin/ls" "$work/v" >"$work/values"
 for n in x or and '?' 'x or 1=1' '(' null 'size gt 0' "a'b" true 5 'run(ps)' '"name"' -- name; do
-	is "a value stays a value: $n" "$n|$n|$n|$n|$n|" "$(for how in where 'where size ge 0 and' "tuql select name where"; do "$bin/"$how name eq "$n" <"$work/values" | "$bin/values" name; done | tr '\0' '|'; "$bin/where" .param set :n "$n" 'name = :n' <"$work/values" | "$bin/values" name | tr '\0' '|'; "$bin/where" name between "$n" and "$n" <"$work/values" | "$bin/values" name | tr '\0' '|')"
+	is "a value stays a value: $n" "$n|$n|$n|$n|$n|$n|" "$(for how in where 'where size GE 0 AND' "tuql SELECT name WHERE"; do "$bin/"$how name EQ "$n" <"$work/values" | "$bin/values" name; done | tr '\0' '|'; "$bin/where" name EQ no OR EQ "$n" <"$work/values" | "$bin/values" name | tr '\0' '|'; "$bin/where" name BETWEEN "$n" AND "$n" <"$work/values" | "$bin/values" name | tr '\0' '|'; "$bin/where" name STARTS "$n" AND name ENDS "$n" AND size GE 0 <"$work/values" | "$bin/values" name | grep -zxF -e "$n" | tr '\0' '|')"
 done
 for n in '1=1 or name' .5 current_timestamp size,1 'name or 1=1' 1 true null "name' or 1=1 --" '(name'; do
-	fault "no value in the place of a field: where $n" "$bin/where" "$n" eq x <"$work/values"
-	fault "no value in the place of a field: select $n" "$bin/tuql" select "$n" <"$work/values"
-	fault "no value in the place of a field: order by $n" "$bin/tuql" select name order by "$n" <"$work/values"
-	fault "no value in the place of a number: limit $n" "$bin/tuql" select name limit "x$n" <"$work/values"
+	fault "no value in the place of a field: where $n" "$bin/where" "$n" EQ x <"$work/values"
+	fault "no value in the place of a field: select $n" "$bin/tuql" SELECT "$n" <"$work/values"
+	fault "no value in the place of a field: order by $n" "$bin/tuql" SELECT name ORDER BY "$n" <"$work/values"
+	fault "no value in the place of a number: limit $n" "$bin/tuql" SELECT name LIMIT "x$n" <"$work/values"
 done
-is "is null and is not true" "0 $(ls -A "$work/v" | wc -l)" "$("$bin/where" name is null and size ge 0 <"$work/values" | "$bin/wc" | "$bin/show" records | cells) $("$bin/where" hidden is not true and size ge 0 <"$work/values" | "$bin/wc" | "$bin/show" records | cells)"
-fault "true is no field behind not" "$bin/where" not true eq x <"$work/values"
-for n in eq in is not '='; do is "a value of a parameter is no comparison: $n" "$n" "$(printf '{"a": "%s", "b": 1}{"a": "z", "b": 1}' "$n" | TYPED_PIPE=edn "$bin/where" .param set :a "$n" .param set :b 1 'a = :a and b = :b' | "$bin/values" a | tr -d '\0')"; done
-is "words of SQL that are names of fields" "1 2 3 4 5" "$(echo '{"offset": 1, "index": 2, "table": 3, "from_": 4, "key": 5}' | TYPED_PIPE=edn "$bin/tuql" select offset, index, table, from_, key where offset ge 1 order by index desc | "$bin/show" | cells)"
-is "limit and offset" "$(ls -A "$work/v" | LC_ALL=C sort | sed -n 3,4p | tr '\n' '|')" "$("$bin/tuql" select name order by name limit 2 offset 2 <"$work/values" | "$bin/values" name | tr '\0' '|')"
+is "is null and is not null" "0 $(ls -A "$work/v" | wc -l)" "$("$bin/where" name IS NULL AND size GE 0 <"$work/values" | "$bin/wc" | "$bin/show" records | cells) $("$bin/where" hidden IS NOT NULL AND size GE 0 <"$work/values" | "$bin/wc" | "$bin/show" records | cells)"
+fault "no word of the language is a field" "$bin/where" LIKE EQ x <"$work/values"
+for n in AND OR EQ NOT IS NULL IN LIMIT ':0' '.param' 'a%' '50\%' 'a_b'; do
+	printf '{"a": "%s", "b": 1} {"a": "aXb", "b": 1}' "$(printf %s "$n" | sed 's/\\/&&/g')" >"$work/words"
+	is "a value with the name of a word stays a value: $n" "$n|$n|$n|$n|$n|" "$(for how in EQ HAS STARTS ENDS LIKE; do [ $how = LIKE ] && set -- b EQ 1 AND a EQ "$n" OR EQ none || set -- a $how "$n"; TYPED_PIPE=edn "$bin/where" "$@" <"$work/words" | "$bin/values" a | tr '\0' '|'; done)"
+	is "and with another condition: $n" "$n|$n|$n|" "$(for how in HAS STARTS ENDS; do TYPED_PIPE=edn "$bin/where" b EQ 1 AND a $how "$n" <"$work/words" | "$bin/values" a | tr '\0' '|'; done)"
+done
+is "fields with the names of words" "1 2 3" "$(echo '{"order": 1, "from": 2, "select": 3}' | TYPED_PIPE=edn "$bin/tuql" SELECT order from select WHERE from EQ 2 AND order LT 5 ORDER BY select | "$bin/show" | cells)"
+is "a comparison with no field belongs to the field before it" "b d " "$(printf '{"u":"a","n":9} {"u":"b","n":9} {"u":"c","n":9} {"u":"b","n":1} {"u":"d","n":9}' | TYPED_PIPE=edn "$bin/where" n GT 5 AND u EQ b OR EQ d | "$bin/values" u | tr '\0' ' ')"
+is "a pipe is a bracket" "a c " "$(printf '{"n":"a","s":9,"l":1} {"n":"b","s":1,"l":1} {"n":"c","s":1,"l":9}' | TYPED_PIPE=edn "$bin/where" s GT 5 OR l GT 5 | TYPED_PIPE=edn "$bin/where" n NE b | "$bin/values" n | tr '\0' ' ')"
+for wrong in 'size gt 5' 'size -gt 5' 'size = 5' 'size GT 5 and name EQ x' 'size IN 5' 'size GT' 'size GT 5 AND' 'size GT 5 6' 'GT 5' 'AND size GT 5' 'size NOT GT 5' 'size GT 5 OR NOT EQ 7' 'size IS 5' 'size BETWEEN 1 OR 5' 'name, EQ x' 'size GT 5 OR links GT 5 AND user EQ root' 'size GT 5 AND LT 9 OR EQ 1' 'user NE a OR NE b' 'user EQ a AND EQ b' 'name IS TRUE' 'name GLOB x'; do fault "no condition: $wrong" "$bin/where" $wrong <"$work/values"; done
+for wrong in 'select name' 'SELECT' 'SELECT WHERE size GT 5' 'SELECT name, size' 'SELECT name from ls' 'SELECT name LIMIT x' 'SELECT name ORDER size' 'SELECT ALL name' 'WHERE size GT 1 SELECT name' 'SELECT name AS' 'name size' 'SELECT name GROUP BY name' 'SELECT name UNION SELECT user'; do fault "no statement: $wrong" "$bin/tuql" $wrong <"$work/values"; done
+is "a path in a longer condition" 1 "$(echo '{"a": {"b": 1}, "c": 2}' | TYPED_PIPE=edn "$bin/where" a.b EQ 1 AND c EQ 2 | "$bin/wc" | "$bin/show" records | cells)"
+fault "a field of logic is a number in a statement" "$bin/tuql" SELECT name WHERE hidden EQ false <"$work/values"
+fault "an empty part fits nothing" "$bin/where" name HAS "" <"$work/values"
+fault "an empty part fits nothing, beside a condition" "$bin/where" name STARTS "" AND size GT 0 <"$work/values"
+is "a name of a word of SQL keeps the type" "$("$bin/tuql" SELECT modified <"$work/values" | raw | sed 's/modified/union/g')" "$("$bin/tuql" SELECT modified AS union <"$work/values" | raw)"
+is "a field of logic in a statement" "$(ls -A "$work/v" | wc -l) " "$("$bin/tuql" SELECT name WHERE hidden EQ 0 <"$work/values" | "$bin/wc" | "$bin/show" records | cells | tr '\n' ' ')"
+is "the error names the capitals" 1 "$("$bin/where" size gt 5 <"$work/values" 2>&1 >/dev/null | grep -ac 'write GT and not gt')"
+is "words of SQL that are names of fields" "1 2 3 4 5" "$(echo '{"offset": 1, "index": 2, "table": 3, "from_": 4, "key": 5}' | TYPED_PIPE=edn "$bin/tuql" SELECT offset index table from_ key WHERE offset GE 1 ORDER BY index DESC | "$bin/show" | cells)"
+is "limit and offset" "$(ls -A "$work/v" | LC_ALL=C sort | sed -n 3,4p | tr '\n' '|')" "$("$bin/tuql" SELECT name ORDER BY name LIMIT 2 OFFSET 2 <"$work/values" | "$bin/values" name | tr '\0' '|')"
 # Every shell takes the quotes away in its own way, and the program gets the same words.
 for shell in dash bash zsh fish; do
 	command -v "$shell" >/dev/null || { echo "left out: $shell is not here"; continue; }
 	is "$shell: a value stays a value, and a name stays a name" "x or 1=1|1|refused" "$($shell -c "
-		'$bin/where' name eq 'x or 1=1' <'$work/values' | '$bin/values' name | tr '\\0' '|'
-		'$bin/where' .param set :n \"size gt 0\" 'name = :n' <'$work/values' | '$bin/wc' | '$bin/show' records | tail -n 1 | tr -d ' ' | tr '\\n' '|'
-		'$bin/tuql' select '1=1 or name' <'$work/values' >/dev/null 2>&1 || echo refused" 2>/dev/null | tr -d '\n')"
+		'$bin/where' name EQ 'x or 1=1' <'$work/values' | '$bin/values' name | tr '\\0' '|'
+		'$bin/where' size GE 0 AND name EQ \"size gt 0\" <'$work/values' | '$bin/wc' | '$bin/show' records | tail -n 1 | tr -d ' ' | tr '\\n' '|'
+		'$bin/tuql' SELECT '1=1 or name' <'$work/values' >/dev/null 2>&1 || echo refused" 2>/dev/null | tr -d '\n')"
 done
 # The folder has files with the names of fields and of a number
 mkdir "$work/names"; for n in user name size 2 zzz; do echo precious >"$work/names/$n"; done
@@ -858,13 +856,13 @@ is "a file is not the input, and nobody waits for that" "precious precious preci
 # The Tab key. The first line names the links to the program, and the line of the shell comes behind it.
 tab() { shell=$1; printf '%s\n%s' "ls ps df sort where cut tuql show wc" "$2" | env -u TYPED_PIPE "$bin/$program" complete "$shell" | cut -f1 | tr '\n' ' '; }
 in_the_shell() { tab "$1" "$2" >/dev/null; printf '%s\n%s' "ls sort" "$2" | env -u TYPED_PIPE "$bin/$program" complete "$1" >/dev/null; echo $?; }
-is "tab: the words of a field" "unknown running sleeping waiting for a device stopped traced zombie dead idle " "$(tab zsh 'TYPED_PIPE=cbor ps | where state eq ')"
+is "tab: the words of a field" "unknown running sleeping waiting for a device stopped traced zombie dead idle " "$(tab zsh 'TYPED_PIPE=cbor ps | where state EQ ')"
 is "tab: cut leaves its fields only" "-r name size " "$(tab zsh 'TYPED_PIPE=cbor ls | cut size name | sort ' | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/^ //')"
 is "tab: wc gives its own fields" "-r records bytes " "$(tab fish 'TYPED_PIPE=edn ls "a b" 2>/dev/null | wc | sort ')"
-is "tab: behind a condition" "and or " "$(tab zsh 'TYPED_PIPE=cbor ls | where size gt 5 ')"
-is "tab: the last part of a line counts" "true false " "$(tab zsh 'a; b && echo $(TYPED_PIPE=cbor ls | where hidden eq ')"
-is "tab: the clauses of tuql" "where group order limit " "$(tab zsh 'tuql select name from ps ')"
-is "tab: a field stands once behind select" 0 "$(tab zsh 'tuql select name from ps group by name, ' | grep -c '\bname\b')"
+is "tab: behind a condition" "AND OR " "$(tab zsh 'TYPED_PIPE=cbor ls | where size GT 5 ')"
+is "tab: the last part of a line counts" "true false " "$(tab zsh 'a; b && echo $(TYPED_PIPE=cbor ls | where hidden EQ ')"
+is "tab: the clauses of tuql" "WHERE ORDER LIMIT " "$(tab zsh 'tuql SELECT name FROM ps ')"
+is "tab: a field stands once behind select" 0 "$(tab zsh 'tuql SELECT ALL FROM ps ORDER BY name ' | grep -c '\bname\b')"
 is "tab: only links to the program stand behind a pipe" "cut show sort tuql wc where typed-userland " "$(tab zsh 'TYPED_PIPE=cbor ls | ')"
 for line in 'ls | sort ' 'TYPED_PIPE=text ls | sort ' 'TYPED_PIPE=cbor ls -l | sort ' "TYPED_PIPE=cbor ls | sort 'n" 'TYPED_PIPE=cbor ls | sort >' 'TYPED_PIPE=cbor ps | sort ' 'cat <<E | sort ' 'TYPED_PIPE=cbor ls | sort `' ')' 'TYPED_PIPE=cbor ls | grep x | sort '; do
 	is "tab: the shell does it: $line" 1 "$(in_the_shell zsh "$line")"
@@ -873,8 +871,8 @@ is "tab: an endless line ends" 1 "$(yes | env -u TYPED_PIPE "$bin/$program" comp
 is "tab: many brackets" 1 "$(in_the_shell zsh "$(printf '%060000d' 0 | tr 0 '(')")"
 refuses "completion for a shell that has none" "$bin/$program" completion dash
 is "ls with the option of its usual alias" "$("$bin/ls" "$work/d" | "$bin/show" --raw)" "$("$bin/ls" --color=auto "$work/d" | "$bin/show" --raw)"
-is "a field that is a word of SQL" 7 "$("$bin/ls" "$work/d" | "$bin/where" group ne nobody and size ge 0 | "$bin/show" name | cells | wc -l)"
-is "group by without quotes" "$(id -gn)" "$("$bin/ls" "$work/d" | "$bin/tuql" select group group by group | "$bin/show" group | cells)"
+is "a field that is a word of SQL" 7 "$("$bin/ls" "$work/d" | "$bin/where" group NE nobody AND size GE 0 | "$bin/show" name | cells | wc -l)"
+is "one record for each value without quotes" "$(id -gn)" "$("$bin/ls" "$work/d" | "$bin/tuql" SELECT DISTINCT group | "$bin/show" group | cells)"
 python3 "$source_of_the_tests/completion.py" "$bin" "$work/d" || failed=1
 python3 "$source_of_the_tests/pitfalls.py" "$bin" || failed=1
 
