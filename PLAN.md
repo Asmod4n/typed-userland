@@ -69,7 +69,6 @@ on. Built for zsh and fish, which the owner chose first. bash waits.
 - `src/completion.cpp` reads the line and follows it from stage to stage. The formats give the names, the types and the words of the fields while the
   program is compiled, so no second list of them exists.
 - The shell says which names are links to this program, because only it knows aliases, functions and builtins.
-- `test/completion.py` runs every pipeline that is offered behind `ls`, `ps` and `df`, and presses Tab in both shells.
 - `tuql` has no `true` and `false` for a value of the shell, so Tab offers 1 and 0 there. `where` has them.
 - Open: the fields behind a `tuql` with a `select`, the fields of foreign tools (they need a struct each), and `join`.
 - bash 5.2, tried in a terminal on 2026-12-31: a completion gets the command behind the pipe only (`COMP_LINE` is `where s`), also with `complete -C`.

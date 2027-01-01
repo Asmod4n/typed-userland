@@ -71,7 +71,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/secrets.cbor
 add_custom_target(list-of-the-secrets ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/secrets.cbor)
 
 enable_testing()
-# Each old command and its typed tool on the same things. Both tests write the copy of a system, so they do not run together.
-add_test(NAME same COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/test/same.py ${CMAKE_CURRENT_BINARY_DIR})
-add_test(NAME tools COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/test/run.sh ${CMAKE_CURRENT_BINARY_DIR} ${PROJECT_NAME})
-set_tests_properties(same tools PROPERTIES RESOURCE_LOCK test-system)
+# Each old command and its typed tool on the same things, and what has to hold for safety.
+foreach(name same safe)
+    add_test(NAME ${name} COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/test/${name}.py ${CMAKE_CURRENT_BINARY_DIR})
+endforeach()

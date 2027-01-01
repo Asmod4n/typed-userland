@@ -15,14 +15,15 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
       -DLIGHTNING_CBOR_DIR=../lightning-cbor "-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc"
 cmake --build build
 python3 test/same.py build
-sh test/run.sh build typed-userland
+python3 test/safe.py build
 ```
 
 Do not put `build` into PATH for the tests: they use the plain `tail`, `sort` and so on.
 
 ## State
 
-The program builds with GCC 16.0.1 and lightning-cbor 5653011, and 665 of 665 tests are green in the build `Release` and with the sanitizers. All records go through `cbor::schema` (`PLAN.md` says how). There are tests
+The program builds with GCC 16.0.1 and lightning-cbor 5653011, and both tests are green in the build `Release` and with the sanitizers:
+`test/same.py` compares each tool with the old command, and `test/safe.py` has one check for each promise of safety. All records go through `cbor::schema` (`PLAN.md` says how). There are tests
 for the tags of the formats, and for `lsof`, `vmstat`, `lspci`, `lsusb` and `lsmod`. For the last three, the build makes a second program,
 `typed-userland-with-test-system`, which reads the folder `test-system` of the build in the place of `/sys`.
 
