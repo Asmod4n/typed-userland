@@ -132,3 +132,9 @@ Found by a review of this plan on 2026-12-31, with a trial of its own:
   shape. A reader keeps all definitions, never counts them, and refuses a number that it does not know or that has two definitions. As EDN each row keeps
   its names. A `split` by bytes still loses the definition.
 - `uniq` and `sort` compare the values behind the shape, a choice such as `text|bytes` is unwrapped first, and a secret stays hidden in `cut` and `tuql`.
+- `test/upstream.py` takes only ls, stat, du, wc and id from the suite of coreutils. Our digests, `date` and `env` with words start
+  the original themselves, and a test of them tests the original. The filters take records and no lines. The suites of findutils
+  and procps come next; they need `dejagnu`.
+- lightning-cbor 10bb1b1 (branch `dev`, work goes on there) reads EDN faster: `where id EQ 5` on 300000 records (25 MB of EDN) takes
+  204 ms and no more 327 ms, `sort size` 356 ms and no more 484 ms, with the same output. All tests are green with it, and no line of our
+  source has to change. `cbor::structs::parse_edn` now reads EDN into a struct with no CBOR between them, which our tools do not use yet.

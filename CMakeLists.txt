@@ -71,7 +71,8 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/secrets.cbor
 add_custom_target(list-of-the-secrets ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/secrets.cbor)
 
 enable_testing()
-# Each old command and its typed tool on the same things, and what has to hold for safety.
-foreach(name same safe)
+# Each old command and its typed tool on the same things, what has to hold for safety, and the test suite of coreutils,
+# which `upstream` fetches one time.
+foreach(name same safe upstream)
     add_test(NAME ${name} COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/test/${name}.py ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()

@@ -105,7 +105,7 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
 
 ## The tools
 
-- `ls [folder]`: every entry with every field, always. The receiver chooses. The fields are `name` (bytes), `type`,
+- `ls [name...]`: the files that are named, then every entry of the folders that are named, with every field, always. The receiver chooses. The fields are `name` (bytes), `type`,
   `hidden`, `permissions` (a number), `user`, `group`, `user_id`, `group_id`, `size`, `allocated`, `links`, `inode`,
   `device`, `modified`, `accessed`, `changed`, `created` and `target` (of a link).
 - `tuql`: a whole `select` (Typed Userland Query Language), which SQLite reads. Each table is a tool, and `tuql` starts it itself:
