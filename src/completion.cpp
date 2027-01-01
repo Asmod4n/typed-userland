@@ -1,6 +1,7 @@
 #include "completion.hpp"
 
 #include "formats.hpp"
+#include "words.hpp"
 
 #include <algorithm>
 #include <array>
@@ -726,7 +727,7 @@ class place_in_sql
     {
         if (!fields_)
             return false;
-        const auto found = std::ranges::find(*fields_, name, &field::name);
+        const auto found = std::ranges::find(*fields_, without_the_mark(name), &field::name);
         if (found == fields_->end())
             return false;
         now_ = *found;
@@ -734,7 +735,7 @@ class place_in_sql
     }
     bool take_one_of_a_list(std::string_view name, part behind)
     {
-        named_.emplace_back(name);
+        named_.emplace_back(without_the_mark(name));
         return take_a_field(name, behind);
     }
     /// Where the table comes later, nobody knows the fields yet.

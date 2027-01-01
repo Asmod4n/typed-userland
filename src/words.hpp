@@ -29,6 +29,14 @@ struct sql_with_values {
 /// Each of them is in capitals, and none can be the name of a field.
 [[nodiscard]] bool is_a_word_of_the_language(std::string_view word);
 
+/// `,ORDER` is the field `ORDER`, and `,"$folder"` is a folder, also where it has the name of a word of the language. No shell
+/// changes this character, and in SQL no name and no value starts with it.
+[[nodiscard]] std::string_view without_the_mark(std::string_view word);
+
+/// Behind a comparison every word is a value as it is, so there is no mark, and a value from a variable never loses a
+/// character. Somebody who writes `EQ ,LIMIT` means `LIMIT`, and learns that from an error.
+void expect_no_mark_before(std::string_view given);
+
 /// In one text of SQL, `SELECT` and `select` are one word. `word` is in small letters.
 [[nodiscard]] bool is_the_word(std::string_view given, std::string_view word);
 

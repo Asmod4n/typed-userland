@@ -56,7 +56,8 @@ void filter(const arguments &given, record_writer &output)
     if (given.size() != 3 || is_a_word_of_the_language(given.front()) || (!std::ranges::contains(comparisons, given.at(1), &comparison::word) &&
                               !std::ranges::contains(other_words, given.at(1))))
         return pass(sql_from_words(given, words::of_a_condition));
-    const field_name name{given.at(0)};
+    expect_no_mark_before(given.at(2));
+    const field_name name{without_the_mark(given.at(0))};
     const auto chosen = std::ranges::find(comparisons, given.at(1), &comparison::word);
     const bool asks_for_a_part = given.at(1) == "HAS";
     if (asks_for_a_part && given.at(2).empty())

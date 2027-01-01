@@ -120,8 +120,11 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
     stand there. Such a text holds its values itself: nothing comes in from outside, and a `?` is an error.
   - A command with arguments stands as it is where there are no quotes: `tuql SELECT author FROM git log -n 20`. In one text of SQL it is
     `run('git log -n 20')`. A name of a file with a blank in it stands in double
-    quotes there: `run('ls "my files"')`. Without quotes around the statement, the ones of the shell are enough: `FROM ls "my files"`. A word in capitals such as `WHERE` ends the command, so
-    a folder from a variable goes in as `"./$folder"`.
+    quotes there: `run('ls "my files"')`. Without quotes around the statement, the ones of the shell are enough: `FROM ls "my files"`. A word in capitals such as `WHERE` ends the command.
+  - A comma directly before a word says that it is no word of the language: `SELECT ,ORDER` is the field `ORDER`, and `FROM ls ,LIMIT` is the folder
+    `LIMIT`. In a script, write it before each variable that stands there: `FROM ls ,"$folder"`. It belongs to one word, so for several
+    ones in bash write `"${all[@]/#/,}"`. Behind a comparison write no comma, because each word is a value there: `name EQ LIMIT`. A file with the name
+    `,a` is `,,a` behind `FROM`.
   - In a text of SQL, a path into a record stands in double quotes: `"processes[0].id"`.
   - A field that stands as it is keeps its type. What a function makes is a number, a text or bytes: `max(started)` is a text, and behind
     `union` that is so for each field. To compare it as a time, write `max(started) collate typed_time > '2026-12-31T06:00:00Z'`. SQLite has no `NaN`, so such

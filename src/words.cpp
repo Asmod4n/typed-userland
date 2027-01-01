@@ -141,7 +141,7 @@ class translator
                     field();
                     if (take_if("AS")) {
                         add("as");
-                        name(take());
+                        name(without_the_mark(take()));
                     }
                 });
         }
@@ -213,7 +213,7 @@ class translator
         const std::string tool{take()};
         std::vector<std::string> command{tool};
         while (!rest_.empty() && !std::ranges::contains(words_behind_a_table, rest_.front()))
-            command.emplace_back(take());
+            command.emplace_back(without_the_mark(take()));
         const bool has_arguments = command.size() > 1;
         // The input is no command.
         add(!has_arguments && tool == name_of_the_input
@@ -221,7 +221,7 @@ class translator
                 : std::format("run({})", in_quotes(text_of_a_command(command), '\'')));
         if (take_if("AS")) {
             add("as");
-            name(take());
+            name(without_the_mark(take()));
         } else if (has_arguments) {
             add("as");
             name(tool);
@@ -278,10 +278,10 @@ class translator
     {
         if (take_if("BETWEEN")) {
             add("between");
-            value(std::string{take()});
+            value(take_the_value());
             expect("AND");
             add("and");
-            value(std::string{take()});
+            value(take_the_value());
             return;
         }
         if (take_if("IS")) {
@@ -297,11 +297,10 @@ class translator
                                                       : what_is_wrong_with(rest_.front())};
         static_cast<void>(take());
         add(found->in_sql);
-        const std::string_view held = take();
         if (right == operand::is_a_field)
-            name(held);
-        else
-            value(pattern_for(found->word, held).value_or(std::string{held}));
+            return name(without_the_mark(take()));
+        const std::string held = take_the_value();
+        value(pattern_for(found->word, held).value_or(held));
     }
 
     /// The number behind `LIMIT` and `OFFSET`, and nothing else.
@@ -312,12 +311,21 @@ class translator
         add(word);
     }
 
+    std::string take_the_value()
+    {
+        const std::string_view held = take();
+        expect_no_mark_before(held);
+        return std::string{held};
+    }
+
     std::string_view take_the_field()
     {
         const std::string_view word = take();
         if (is_a_word_of_the_language(word))
-            throw std::invalid_argument{std::format("{} stands where the name of a field has to stand", word)};
-        return word;
+            throw std::invalid_argument{std::format("{0} stands where the name of a field has to stand. A field "
+                                                    "with this name is ,{0}",
+                                                    word)};
+        return without_the_mark(word);
     }
     void field() { name(take_the_field()); }
 
@@ -329,7 +337,7 @@ class translator
         const auto cannot_be_in_a_name = [](char each) { return std::string_view{" \t\n\"'(),"}.contains(each); };
         const auto is_empty = [](const auto &part) { return part.empty(); };
         if (word.ends_with(','))
-            throw std::invalid_argument{std::format("only a blank stands between two fields, and no comma: {}", word)};
+            throw std::invalid_argument{std::format("only a blank stands behind a field, and no comma: {}", word)};
         if (word.empty() || std::ranges::any_of(word | std::views::split('.'), is_empty) ||
             std::ranges::any_of(word, cannot_be_in_a_name))
             throw std::invalid_argument{std::format("{:?} is no name of a field. A value stands behind a comparison, and "
@@ -381,6 +389,19 @@ std::optional<std::string> pattern_for(std::string_view comparison, std::string_
 bool is_a_word_of_the_language(std::string_view word)
 {
     return is_a_test(word) || std::ranges::contains(words_of_the_language, word);
+}
+
+std::string_view without_the_mark(std::string_view word)
+{
+    // A comma alone is the one of a list, and no mark of a name that is empty.
+    return word.size() > 1 && word.starts_with(',') ? word.substr(1) : word;
+}
+
+void expect_no_mark_before(std::string_view given)
+{
+    const std::string_view word = without_the_mark(given);
+    if (word != given && is_a_word_of_the_language(word))
+        throw std::invalid_argument{std::format("write {} with no comma: behind a comparison every word is a value", word)};
 }
 
 bool is_the_word(std::string_view given, std::string_view word)
