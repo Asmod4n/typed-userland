@@ -36,6 +36,8 @@ over the SQL, the library reads the value, and SQLite gets a parameter in its pl
 
 ## Open
 
+- No typed tool for `apt` and `dpkg`, because nobody puts them into a pipe, and none that reads CSV or INI, because other programs do
+  that (the owner decided this).
 - Asked for by the owner on 2026-12-31: a source finds out by itself that a typed tool reads it, also in `<( )`, and with no service beside
   the shell. A trial asked `/proc` which process has the other end of the pipe: right in every one of 720 runs with bash, zsh and dash,
   1.0 to 1.9 ms more for each source. ksh makes its `|` of a pair of sockets, which this does not find. A `TYPED_PIPE=cbor` before one
