@@ -101,6 +101,8 @@ void add_the_item(std::string &text, std::span<const char> item);
 [[nodiscard]] std::string edn_of(const value &held);
 /// The text of a whole record.
 [[nodiscard]] std::string edn_of_the_record(std::span<const char> item);
+/// The record as a map, for a path into it.
+[[nodiscard]] std::vector<char> with_its_names(std::span<const char> item);
 
 /// The field that an argument of the command line names. It is a path: `size` is `$.size`, `user.name` is
 /// `$.user.name`, and a text that starts with `$` is a JSONPath query as it stands. An argument that is no

@@ -929,6 +929,23 @@ class hash_index
     std::vector<std::size_t> next_;
 };
 
+/// `a.b[0].c` and `stdin.a.b[0].c` as a path of RFC 9535. Each key stands in quotes, so it can have a hyphen in it.
+std::string path_to_the_list(std::string_view list)
+{
+    constexpr std::string_view of_the_input = "stdin.";
+    if (list.starts_with(of_the_input))
+        list.remove_prefix(of_the_input.size());
+    std::string made = "$";
+    for (const auto part : list | std::views::split('.')) {
+        const std::string_view whole{part};
+        const std::string_view key = whole.substr(0, whole.find('['));
+        std::format_to(std::back_inserter(made), "[\"{}\"]{}", key, whole.substr(key.size()));
+    }
+    if (foreign::fault_of_the_path(made))
+        throw std::invalid_argument{std::format("{:?} names no list of the input", list)};
+    return made;
+}
+
 /// All the records of one command. SQLite can read them as often as a join needs it.
 class source
 {
@@ -949,6 +966,22 @@ class source
     {
         item_reader input{from, plain_text::is_lines};
         take_all_of(input, room);
+        learn_the_fields();
+    }
+    /// A list in the records of the input. Each of its items is a record here.
+    source(std::string table, const source &input, const std::string &list, std::size_t &room)
+        : table_{std::move(table)}, command_{list}
+    {
+        const std::string path = path_to_the_list(list);
+        bool has_come = input.items_.empty();
+        for (const std::pmr::vector<char> &item : input.items_) {
+            const auto found = foreign::list_at(with_its_names(item), path);
+            has_come = has_come || found;
+            for (const std::vector<char> &each : found.value_or(std::vector<std::vector<char>>{}))
+                keep(each, room);
+        }
+        if (!has_come)
+            throw std::invalid_argument{std::format("the input has no list {:?}", list)};
         learn_the_fields();
     }
     source(const source &) = delete;
@@ -997,12 +1030,15 @@ class source
   private:
     void take_all_of(item_reader &input, std::size_t &room)
     {
-        while (const std::optional<std::span<const char>> item = input.next()) {
-            if (item->size() > room)
-                throw std::runtime_error{"the tables of the statement hold more than 256 MiB"};
-            room -= item->size();
-            items_.emplace_back(std::from_range, *item);
-        }
+        while (const std::optional<std::span<const char>> item = input.next())
+            keep(*item, room);
+    }
+    void keep(std::span<const char> item, std::size_t &room)
+    {
+        if (item.size() > room)
+            throw std::runtime_error{"the tables of the statement hold more than 256 MiB"};
+        room -= item.size();
+        items_.emplace_back(std::from_range, item);
     }
     void learn_the_fields()
     {
@@ -1324,6 +1360,8 @@ struct scanned_condition {
     /// The commands of `run`. SQL has a name with the place in this list for each, because SQLite takes
     /// `ls /A` and `ls /a` as one name.
     std::vector<std::string> commands;
+    /// The lists of the input that stand as a table, for the same reason.
+    std::vector<std::string> lists;
     /// Outside of every bracket: whether a `from` stands there, and where the first word behind its place
     /// does.
     bool has_a_from = false;
@@ -1336,6 +1374,76 @@ std::string name_of_a_command(std::ptrdiff_t place)
 {
     return std::format("command {}", place);
 }
+
+std::string name_of_a_list(std::ptrdiff_t place)
+{
+    return std::format("list {}", place);
+}
+/// What `name_of` gives for the place of it has the name. It is null where nothing has it.
+const std::string *with_the_name(const std::vector<std::string> &all, std::string_view name,
+                                 std::string (*name_of)(std::ptrdiff_t))
+{
+    for (const auto &[place, each] : all | std::views::enumerate)
+        if (name_of(place) == name)
+            return &each;
+    return nullptr;
+}
+
+/// Takes the name of a table that is a list of the input: `a.b`, `a.b[0].c`, or one in double quotes, `"a.b-c"`.
+std::optional<std::string> take_the_list(std::string_view &rest)
+{
+    std::string_view behind = rest;
+    std::optional<std::string> name;
+    if (rest.starts_with('"')) {
+        name = take_the_quoted(behind);
+    } else {
+        const auto ends_it = [](char each) {
+            return !std::isalnum(each, std::locale::classic()) && !std::string_view{"_.[]"}.contains(each) &&
+                   std::bit_cast<signed char>(each) >= 0;
+        };
+        const auto end = std::ranges::find_if(rest, ends_it);
+        name.emplace(rest.begin(), end);
+        behind = {end, rest.end()};
+    }
+    if (!name || !names_a_list(*name))
+        return std::nullopt;
+    rest = behind;
+    return name;
+}
+
+/// Follows the statement to the places where a table stands: behind `from` and `join`, and behind a comma between two
+/// tables. Each bracket has its own.
+class places_of_tables
+{
+  public:
+    [[nodiscard]] bool is_here() const noexcept { return is_here_; }
+    void pass_a_word(std::string_view word)
+    {
+        const auto is_it = [word](std::string_view each) { return is_the_word(word, each); };
+        constexpr auto ends = std::to_array<std::string_view>(
+            {"select", "where", "group", "having", "window", "order", "limit", "union", "intersect", "except"});
+        is_here_ = is_it("from") || is_it("join");
+        if (is_it("from"))
+            stand_in_this_bracket_.back() = true;
+        else if (std::ranges::any_of(ends, is_it))
+            stand_in_this_bracket_.back() = false;
+    }
+    void pass_a_sign(char sign)
+    {
+        if (sign == '(')
+            stand_in_this_bracket_.push_back(is_here_);
+        else if (sign == ')' && stand_in_this_bracket_.size() > 1)
+            stand_in_this_bracket_.pop_back();
+        if (sign == ',')
+            is_here_ = stand_in_this_bracket_.back();
+        else if (sign != '(' && !std::isspace(sign, std::locale::classic()))
+            is_here_ = false;
+    }
+
+  private:
+    std::vector<bool> stand_in_this_bracket_{false};
+    bool is_here_ = false;
+};
 
 /// Takes `(ps)` or `('git log -n 20')`, which stands behind `run`, and gives the command.
 std::string take_the_command(std::string_view &rest)
@@ -1414,13 +1522,25 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
         }
         return false;
     };
+    places_of_tables tables;
     while (!rest.empty()) {
         const char first = rest.front();
+        if (tables.is_here() && (first == '"' || is_of_a_word(first))) {
+            if (std::optional<std::string> list = take_the_list(rest)) {
+                const auto known = std::ranges::find(made.lists, *list);
+                made.text += name_in_sql(name_of_a_list(std::ranges::distance(made.lists.begin(), known)));
+                if (known == made.lists.end())
+                    made.lists.push_back(*std::move(list));
+                tables.pass_a_sign('"');
+                continue;
+            }
+        }
         if (first == '\'' || first == '"' || first == '`') {
             const std::string_view quote = rest.substr(0, 1);
             if (first != '\'')
                 made.words.emplace_back(rest.substr(1, rest.find(first, 1) - 1));
             pass_up_to(quote, quote);
+            tables.pass_a_sign(first);
         } else if (rest.starts_with("--")) {
             pass_up_to("--", "\n");
         } else if (rest.starts_with("/*")) {
@@ -1432,6 +1552,7 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
             const auto end = std::ranges::find_if_not(rest, is_of_a_word);
             const std::string_view word{rest.begin(), end};
             const std::string_view behind{end, rest.end()};
+            tables.pass_a_word(word);
             const bool is_a_number = std::ranges::all_of(
                 word, [](char each) { return std::isdigit(each, std::locale::classic()); });
             if (word == "run" && behind.starts_with('(')) {
@@ -1475,6 +1596,7 @@ scanned_condition scan(std::string_view rest, constants_in_edn &constants)
                 ++open_brackets;
             else if (first == ')')
                 --open_brackets;
+            tables.pass_a_sign(first);
             pass(1);
         }
     }
@@ -1841,7 +1963,7 @@ void refuse_texts_beside_numbers(const statement &program, const std::vector<std
 /// Prepares the statement. It starts the tool of each table that SQLite does not know yet, and makes a column
 /// of each path into a record.
 statement prepared_with_its_sources(const database &open, const std::string &text,
-                                    const std::vector<std::string> &commands)
+                                    const scanned_condition &in_sql)
 {
     constexpr std::string_view no_table = "no such table: ";
     constexpr std::string_view no_column = "no such column: ";
@@ -1868,14 +1990,19 @@ statement prepared_with_its_sources(const database &open, const std::string &tex
                 declare(sources().all.emplace_back(std::cin, sources().room));
                 continue;
             }
-            const auto place = std::ranges::find(
-                std::views::iota(std::ptrdiff_t{0}, std::ranges::ssize(commands)), name, name_of_a_command);
+            if (const std::string *const list = with_the_name(in_sql.lists, name, name_of_a_list)) {
+                if (!is_a_source(name_of_the_input))
+                    declare(sources().all.emplace_back(std::cin, sources().room));
+                const source &input = *std::ranges::find(sources().all, name_of_the_input, &source::table);
+                declare(sources().all.emplace_back(std::move(name), input, *list, sources().room));
+                continue;
+            }
+            const std::string *const command = with_the_name(in_sql.commands, name, name_of_a_command);
             // Two words in a name of a table are no command: `run` says what one is.
-            if (name.contains(' ') && *place == std::ranges::ssize(commands))
+            if (name.contains(' ') && command == nullptr)
                 throw std::invalid_argument{std::format("{:?} is no table: write run('{}')", name, name)};
-            const std::string command =
-                name.contains(' ') ? commands.at(std::bit_cast<std::size_t>(*place)) : name;
-            declare(sources().all.emplace_back(std::move(name), command, sources().room));
+            const std::string words = command == nullptr ? name : *command;
+            declare(sources().all.emplace_back(std::move(name), words, sources().room));
             continue;
         }
         if (!table().has_a_fault() && fault.starts_with(no_column)) {
@@ -2006,7 +2133,7 @@ void give_the_answer(const std::string &statement_in_sql, std::span<const parame
     if (needs_a_select)
         in_sql.text.insert(0, "select * ");
 
-    const statement whole = prepared_with_its_sources(open, in_sql.text, in_sql.commands);
+    const statement whole = prepared_with_its_sources(open, in_sql.text, in_sql);
     const int count = sqlite3_column_count(whole.get());
     if (count == 0 || sqlite3_stmt_readonly(whole.get()) == 0 || sqlite3_stmt_isexplain(whole.get()) != 0)
         throw std::invalid_argument{"tuql takes a select and nothing else"};
@@ -2014,7 +2141,7 @@ void give_the_answer(const std::string &statement_in_sql, std::span<const parame
         std::from_range, table().constants().values() | std::views::transform(text_for_sqlite));
     const std::vector<std::string> bound = texts_to_bind(whole, constants, parameters);
     refuse_texts_beside_numbers(
-        prepared_with_its_sources(open, std::format("explain {}", in_sql.text), in_sql.commands), bound);
+        prepared_with_its_sources(open, std::format("explain {}", in_sql.text), in_sql), bound);
     bind_the_texts(open, whole, bound);
 
     // Behind `union`, a field comes from several places, and SQLite names only the first one.

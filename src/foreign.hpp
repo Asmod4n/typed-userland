@@ -23,6 +23,9 @@ void take(std::span<const char> item, std::vector<char> &into);
 [[nodiscard]] bool have_one_meaning(std::span<const char> left, std::span<const char> right);
 /// The place of the fault, where the text is no path (RFC 9535).
 [[nodiscard]] std::optional<std::size_t> fault_of_the_path(std::string_view path);
+/// The items of the list that the path names, each as `take` makes it. A null is a list with nothing in it, because many
+/// programs write it so. Nothing comes where the item has no such place, and any other value there is an error.
+[[nodiscard]] std::optional<std::vector<std::vector<char>>> list_at(std::span<const char> item, std::string_view path);
 /// What the path names in the item, or null.
 [[nodiscard]] owned_value find(std::span<const char> item, std::string_view path);
 

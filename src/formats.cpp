@@ -431,6 +431,15 @@ owned_value field_name::in_a_free_record(std::span<const char> item) const
     return owned_value{value_of(held)};
 }
 
+std::vector<char> with_its_names(std::span<const char> item)
+{
+    std::vector<char> made;
+    const cbor::decode_result read = cbor::parse_edn(made, edn_of_the_record(item));
+    if (!read)
+        throw_for_the_field(read);
+    return made;
+}
+
 std::optional<owned_value> field_name::find_in(std::span<const char> item) const
 {
     owned_value found;
@@ -439,12 +448,7 @@ std::optional<owned_value> field_name::find_in(std::span<const char> item) const
     } else if (const format_of_a_record *const format = path_.empty() ? format_of(item) : nullptr) {
         found = in_a_record_with_a_struct(*format, item);
     } else {
-        std::vector<char> any_form;
-        const std::string text = edn_of_the_record(item);
-        const cbor::decode_result read = cbor::parse_edn(any_form, text);
-        if (!read)
-            throw_for_the_field(read);
-        found = foreign::find(any_form, path_);
+        found = foreign::find(with_its_names(item), path_);
     }
     if (std::holds_alternative<std::nullptr_t>(found.held))
         return std::nullopt;

@@ -3,6 +3,7 @@
 Each comparison runs the program of the system and the typed tool on the same things, and compares every record with every
 field that the old program can say. What changes while the two run is read before and after: a value fits if it is one of the
 two, or a number between them. Nothing here says what a tool should give; only the old program does."""
+import json
 import math
 import os
 import re
@@ -523,7 +524,6 @@ for command, flags in ((("lscpu",), ("-J",)), (("lsblk",), ("-J", "-O", "-b")), 
                        (("ip", "link"), None), (("ip", "route"), None), (("ip", "-6", "route"), None), (("ip", "rule"), None), (("ip", "neigh"), None)):
     if not there(command[0]):
         continue
-    import json
     said = json.loads(old(*command, *flags) if flags else old("ip", "-j", *command[1:]) or b"[]")
     while isinstance(said, dict):
         said = next(iter(said.values()))
@@ -727,6 +727,19 @@ for statement in (
     asked = base.execute(statement)
     width = [each[0] for each in asked.description]
     same(f"tuql, as SQLite: {statement[:90]}", asked.fetchall(), pick(new(["tuql", statement], give=only_four), *width), in_order=True)
+
+# A list inside the JSON of another program, against what Python reads from the same text
+wrapped = ('{"w": {"items": [{"id": 1, "size": 7}, {"id": 2, "size": 9}], "Items": [{"id": 2, "n": "x"}], "none": null, "a-b": [{"id": 3}]}, "top": [{"q": [{"id": 4}]}]}\n'
+           '{"w": {"items": [{"id": 5, "size": 11}]}}\n{"other": 1}\n')
+whole = [json.loads(line) for line in wrapped.splitlines()]
+items = [each for one in whole for each in one.get("w", {}).get("items", [])]
+for words, expected, *fields in (
+        ("SELECT id size FROM w.items WHERE size GT 7", [(each["id"], each["size"]) for each in items if each["size"] > 7], "id", "size"),
+        ("SELECT items.id n FROM w.items JOIN w.Items AS b ON b.id EQ items.id", [(each["id"], other["n"].encode()) for each in items for other in whole[0]["w"]["Items"] if each["id"] == other["id"]], "id", "n"),
+        ("SELECT id FROM stdin.w.a-b", [(3,)], "id"), ("SELECT id FROM top[0].q", [(4,)], "id"), ("SELECT id FROM w.none", [], "id")):
+    same(f"tuql, as the JSON says: {words}", expected, pick(new(["tuql", *words.split()], give=wrapped.encode()), *fields))
+same("tuql: two lists with a comma between them", [(a["id"], b["id"]) for a in items for b in whole[0]["w"]["Items"]], pick(new(
+    ["tuql", 'select a.id as x, b.id as y from w.items a, "w.Items" b'], give=wrapped.encode()), "x", "y"))
 
 
 # ---- What the three tasks of the first comparison asked

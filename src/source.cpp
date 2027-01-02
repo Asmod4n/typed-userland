@@ -145,7 +145,8 @@ std::vector<std::string> words_of_an_allowed_command(std::string_view command)
                                         words.empty() ? std::string_view{} : std::string_view{words.front()},
                                         &allowed_command::tool);
     if (rule == every_allowed_command.end())
-        refuse("it is no source of records");
+        refuse(words.size() == 1 ? std::format("it is no source of records, and a list of the input is stdin.{}", words.front())
+                                 : "it is no source of records");
     std::span<const std::string> rest = std::span{words}.subspan(1);
     if (!rule->first.empty()) {
         if (rest.empty() || !stands_in(rule->first, rest.front()))

@@ -17,6 +17,10 @@ namespace typed
 /// The table of the records that come out of the pipe.
 inline constexpr std::string_view name_of_the_input = "stdin";
 
+/// `a.b` is a list in the records of the input, and `stdin.b` is one directly in them. No tool has a name with a dot, and a
+/// command with a name of a file has a blank too.
+[[nodiscard]] bool names_a_list(std::string_view table);
+
 struct sql_with_values {
     /// SQL with the name of a parameter in the place of each value.
     std::string text;

@@ -116,6 +116,10 @@ argument with a secret in it is the array of its pieces: `['--password=', 139704
   - Behind a pipe, leave `FROM` out: `ps | tuql SELECT name resident WHERE user EQ root`. The lines of a text come in with `<`. For a join, the input
     has the name `stdin`: `ps | tuql SELECT stdin.name target FROM stdin JOIN lsof ON stdin.id EQ lsof.process`. Without `SELECT`, every field comes.
     In a `while read` loop, a `tuql` with no `FROM` reads the input of the loop, as every filter does.
+  - Many programs put their list into an object around it. The path to the list stands behind `FROM`, and each of its items is a record:
+    `sfdisk --json /dev/sda | tuql SELECT node size FROM partitiontable.partitions WHERE size GT 1000`. A list directly in the object is
+    `stdin.items`, because a word with no dot is a tool. The last key names the table where no `AS` does, and in a text of SQL only `AS` does. A
+    `null` is an empty list.
   - One argument alone is a text of SQL: `tuql 'select user, count(*) as n from ps group by user'`. Functions, brackets, `group by`, `with` and `union`
     stand there. Such a text holds its values itself: nothing comes in from outside, and a `?` is an error.
   - A command with arguments stands as it is where there are no quotes: `tuql SELECT author FROM git log -n 20`. In one text of SQL it is

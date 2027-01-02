@@ -211,6 +211,8 @@ class translator
     void table()
     {
         const std::string tool{take()};
+        if (names_a_list(tool))
+            return list_of_the_input(tool);
         std::vector<std::string> command{tool};
         while (!rest_.empty() && !std::ranges::contains(words_behind_a_table, rest_.front()))
             command.emplace_back(without_the_mark(take()));
@@ -226,6 +228,16 @@ class translator
             add("as");
             name(tool);
         }
+    }
+
+    /// Its last key names the table, where nothing else does.
+    void list_of_the_input(std::string_view path)
+    {
+        expect_a_name(path);
+        add(in_quotes(path, '"'));
+        add("as");
+        const std::string_view last = path.substr(path.rfind('.') + 1);
+        name(take_if("AS") ? without_the_mark(take()) : last.substr(0, last.find('[')));
     }
 
     /// AND and OR side by side need brackets, and nobody has to know which one comes first.
@@ -334,6 +346,16 @@ class translator
     /// here, and every shell gives the same.
     void name(std::string_view word)
     {
+        expect_a_name(word);
+        // A condition knows no table, so the whole word is the path to one field.
+        if (!names_can_have_a_table_)
+            return add(in_quotes(word, '"'));
+        add(word | std::views::split('.') |
+            std::views::transform([](const auto &part) { return in_quotes(std::string_view{part}, '"'); }) |
+            std::views::join_with('.') | std::ranges::to<std::string>());
+    }
+    static void expect_a_name(std::string_view word)
+    {
         const auto cannot_be_in_a_name = [](char each) { return std::string_view{" \t\n\"'(),"}.contains(each); };
         const auto is_empty = [](const auto &part) { return part.empty(); };
         if (word.ends_with(','))
@@ -343,12 +365,6 @@ class translator
             throw std::invalid_argument{std::format("{:?} is no name of a field. A value stands behind a comparison, and "
                                                     "all other SQL goes in as one text in quotes",
                                                     word)};
-        // A condition knows no table, so the whole word is the path to one field.
-        if (!names_can_have_a_table_)
-            return add(in_quotes(word, '"'));
-        add(word | std::views::split('.') |
-            std::views::transform([](const auto &part) { return in_quotes(std::string_view{part}, '"'); }) |
-            std::views::join_with('.') | std::ranges::to<std::string>());
     }
     void value(std::string held)
     {
@@ -389,6 +405,11 @@ std::optional<std::string> pattern_for(std::string_view comparison, std::string_
 bool is_a_word_of_the_language(std::string_view word)
 {
     return is_a_test(word) || std::ranges::contains(words_of_the_language, word);
+}
+
+bool names_a_list(std::string_view table)
+{
+    return table.contains('.') && !table.contains(' ');
 }
 
 std::string_view without_the_mark(std::string_view word)

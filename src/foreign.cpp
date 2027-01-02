@@ -268,16 +268,41 @@ std::optional<std::size_t> fault_of_the_path(std::string_view path)
     return read.ec == cbor::errc::not_valid_path ? std::optional{read.offset} : std::nullopt;
 }
 
-owned_value find(std::span<const char> item, std::string_view path)
+namespace
+{
+
+std::optional<any_item> item_at(std::span<const char> item, std::string_view path)
 {
     any_item found;
     const cbor::decode_result read = cbor::structs::at_path(item, found, path);
     if (read.ec == cbor::errc::path_not_found || read.ec == cbor::errc::incorrect_type)
-        return {};
+        return std::nullopt;
     if (!read)
         throw std::runtime_error{std::format("{:?} cannot be read, see byte {} of the item: {}", path, read.offset,
                                              make_error_code(read.ec).message())};
-    return value_in(std::vector<char>(std::from_range, std::span<const char>{found}));
+    return found;
+}
+
+} // namespace
+
+owned_value find(std::span<const char> item, std::string_view path)
+{
+    const std::optional<any_item> found = item_at(item, path);
+    return found ? value_in(std::vector<char>(std::from_range, std::span<const char>{*found})) : owned_value{};
+}
+
+std::optional<std::vector<std::vector<char>>> list_at(std::span<const char> item, std::string_view path)
+{
+    const std::optional<any_item> found = item_at(item, path);
+    if (!found)
+        return std::nullopt;
+    const value held = value_of(*found);
+    if (std::holds_alternative<std::nullptr_t>(held))
+        return std::vector<std::vector<char>>{};
+    const auto *const list = std::get_if<other_item>(&held);
+    if (list == nullptr || list->kind != other_kind::list)
+        throw std::invalid_argument{std::format("{} names a value that is no list", path)};
+    return elements_of(*list);
 }
 
 } // namespace typed::foreign
